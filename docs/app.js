@@ -79,7 +79,7 @@
   const isCommon = (id) => (SRC[id] || []).some((x) => x.mob);
 
   const srcLabel = (s) => `${s.mob ? "Звичайні моби" : s.b.name} · ${code(D.galleries[s.gi], s.tier)} ${SRC_MODE[s.mode]}`;
-  const srcHash = (s) => (s.mob ? `#bosses/${s.gi}/${s.mode}` : `#map/${s.gi}/${s.mode === "solo" ? "solo" : "party"}/${s.tier}/${s.b.key}`);
+  const srcHash = (s) => (s.mob ? `#items/g${s.gi}` : `#map/${s.gi}/${s.mode === "solo" ? "solo" : "party"}/${s.tier}/${s.b.key}`);
 
   const dropRow = (tid, c, opts = {}) => h("div", {
     class: "drop" + (opts.dim ? " dim" : "") + (opts.on ? " on" : ""),
@@ -102,31 +102,6 @@
   const galSeg = (el, cur, onPick) => seg(el, D.galleries.map((x, i) => [i, x.name, `«${x.title}» — ${x.area}`]), cur, onPick);
 
   const st = { bg: 0, bm: "solo", mg: null, mm: "party", mt: null, ig: 0, sel: null, ck: 0, ct: 0, cs: null, item: null };
-
-  /* ---------- Боси й дроп ---------- */
-  function renderBosses() {
-    const g = D.galleries[st.bg];
-    galSeg($("#boss-gal"), st.bg, (v) => go(`#bosses/${v}/${st.bm}`));
-    modeSegs($("#boss-mode"), $("#boss-diff"), g, st.bm, (v) => go(`#bosses/${st.bg}/${v}`));
-    put($("#boss-head"), h("b", {}, `${g.name} «${g.title}»`), ` · ${g.area}`);
-    const t = $("#boss-table");
-    put(t, h("tr", {}, h("th", {}, "Бос"), g.tiers.map((x, i) => h("th", {}, code(g, i), h("div", { class: "arch" }, x)))));
-    for (const b of g.bosses) {
-      const rl = recs(b, st.bm);
-      if (!rl) continue;
-      add(t, h("tr", {}, h("td", { class: "boss" }, h("button", { class: "boss-name",
-        onclick: () => { const ti = rl.findIndex((x) => x !== null); go(`#map/${st.bg}/${st.bm === "solo" ? "solo" : "party"}/${ti}/${b.key}`); } }, b.name),
-        b.note ? h("div", { class: "small muted" }, b.note) : null),
-      rl.map((mid) => {
-        if (mid === null) return h("td", { class: "na" }, "Немає");
-        const m = D.monsters[mid], main = m.d.filter((d) => d.craft && !isCommon(d.id));
-        return h("td", {}, h("div", { class: "cyc", title: "цикли дропу × предметів у кожному" }, dropShort(m)),
-          main.length ? dropTable(main, false, true) : h("span", { class: "muted" }, "лише загальні матеріали"));
-      })));
-    }
-    add(t, h("tr", { class: "mobs" }, h("td", { class: "boss" }, "Звичайні моби", h("div", { class: "small muted" }, "найкращий шанс серед мобів")),
-      mobsOf(g, st.bm).map((list) => h("td", {}, list.map(([tid, c]) => dropRow(tid, c))))));
-  }
 
   /* ---------- Мапа ---------- */
   // Мапа показує повний склад босів (паті, високий). Кроки: уся мапа з підписами → галерея (наближення) → рівень (боси).
@@ -399,10 +374,16 @@
     const g = D.galleries[st.ig];
     galSeg($("#item-gal"), st.ig, (v) => { st.ig = +v; renderItems(); });
     const q = $("#item-q").value.trim().toLowerCase();
-    const chip = (id) => h("div", {
+    // ch — [{lbl, d}] шанси для соло / паті (d — запис дропу {p, c} або число c)
+    const chip = (id, ch = []) => h("div", {
       class: "chip" + (st.item === id ? " on" : "") + (q ? (item(id).n.toLowerCase().includes(q) ? " hit" : " miss") : ""),
       title: item(id).n, onclick: () => go("#items/" + id),
-    }, icon(id), nameEl(id));
+    }, icon(id), h("div", { class: "chip-t" }, nameEl(id),
+      ch.length ? h("div", { class: "chip-c" }, ch.map((x, i) => {
+        const c = typeof x.d === "number" ? x.d : x.d.c;
+        return [i ? " · " : "", h("span", { class: chCls(c), title: typeof x.d === "number" ? null : `у слоті ${fmt(x.d.p)}` }, fmt(c)),
+          ch.length > 1 || x.lbl ? " " + x.lbl : ""];
+      })) : null));
     const t = $("#item-table");
     put(t, h("tr", {}, h("th", {}, "Бос"), h("th", {}, "Режим"),
       g.tiers.map((x, i) => h("th", {}, code(g, i), h("div", { class: "arch" }, x)))));
@@ -414,13 +395,19 @@
       g.tiers.map((_, i) => {
         if (!available(b, i)) return h("td", { class: "na" }, "Немає");
         const ids = dropsAt(b, i);
-        return h("td", {}, ids.length ? ids.map(chip) : h("span", { class: "muted" }, "—"));
+        const ms = [["соло", (b.solo || [])[i]], ["паті", (b.party || [])[i]]].filter(([, mid]) => mid !== null && mid !== undefined)
+          .map(([lbl, mid]) => ({ lbl, m: D.monsters[mid] }));
+        return h("td", {},
+          h("div", { class: "cyc", title: "цикли дропу × предметів у кожному" }, ms.map((x, k) => [k ? " · " : "", `${x.lbl} ${dropShort(x.m)}`])),
+          ids.length ? ids.map((id) => chip(id, ms.map((x) => ({ lbl: x.lbl, d: x.m.d.find((d) => d.id === id) })).filter((x) => x.d)))
+            : h("span", { class: "muted" }, "лише загальні"));
       })));
     add(t, h("tr", { class: "mobs" }, h("td", { class: "boss" }, "Моби, скрині"), h("td", { class: "mode" }, "Соло / Паті"),
       g.tiers.map((_, i) => {
-        const ids = [];
-        for (const m of ["solo", "pm"]) for (const [tid] of mobsOf(g, m)[i] || []) if (!ids.includes(tid)) ids.push(tid);
-        return h("td", {}, ids.map(chip));
+        const ids = [], by = { solo: {}, pm: {} };
+        for (const m of ["solo", "pm"]) for (const [tid, c] of mobsOf(g, m)[i] || []) { by[m][tid] = c; if (!ids.includes(tid)) ids.push(tid); }
+        return h("td", {}, ids.map((id) => chip(id, [["соло", by.solo[id]], ["паті", by.pm[id]]]
+          .filter(([, c]) => c !== undefined).map(([lbl, d]) => ({ lbl, d })))));
       })));
     put($("#item-extra"), "Ще в рецептах: ", h("a", { onclick: () => go("#items/" + POLY) }, "Поліматеріал"),
       " (плавиться з т3-ресурсів) і «Духи зброї» (з розбору речей попереднього рівня).");
@@ -453,18 +440,18 @@
   function route() {
     const [page, ...a] = (location.hash.slice(1) || "start").split("/");
     const n = (v, d) => (v === undefined || v === "" || isNaN(+v) ? d : +v);
-    const name = ["start", "bosses", "map", "craft", "items"].includes(page) ? page : "start";
+    let name = ["start", "map", "craft", "items"].includes(page) ? page : page === "bosses" ? "items" : "start";
+    if (page === "bosses") { st.ig = +a[0] || 0; a.length = 0; }  // стара вкладка «Боси й дроп» → таблиця матеріалів
     document.querySelectorAll(".page").forEach((p) => p.classList.toggle("on", p.id === "page-" + name));
     document.querySelectorAll("#tabs a").forEach((t) => t.classList.toggle("on", t.getAttribute("href") === "#" + name));
-    if (name === "bosses") {
-      st.bg = n(a[0], st.bg); st.bm = MODES[a[1]] ? a[1] : st.bm; renderBosses();
-    } else if (name === "map") {
+    if (name === "map") {
       st.mg = n(a[0], null);
       st.mm = a[1] === "solo" || a[1] === "party" ? a[1] : st.mm === "solo" ? "solo" : "party";
       st.mt = st.mg === null ? null : n(a[2], null); st.sel = a[3] || null; renderMap();
     } else if (name === "craft") {
       st.ck = n(a[0], st.ck); st.ct = n(a[1], 0); st.cs = a[2] === undefined ? null : +a[2]; renderCraft();
     } else if (name === "items") {
+      if (a[0] && a[0][0] === "g") { st.ig = +a[0].slice(1) || 0; a[0] = null; }
       st.item = a[0] ? +a[0] : null;
       if (st.item && SRC[st.item] && SRC[st.item].length && !SRC[st.item].some((x) => x.gi === st.ig)) st.ig = SRC[st.item][0].gi;
       renderItems();

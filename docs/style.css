@@ -251,3 +251,7 @@ table.dtab { width: 100%; border-collapse: collapse; font-size: 13px; }
 .dtab.compact td { border-top: 0; padding: 2px 3px; }
 .dtab.compact td:first-child { width: 100%; }
 .dtab.compact .ic { width: 32px; }
+
+.chip { align-items: flex-start; }
+.chip-t { display: flex; flex-direction: column; }
+.chip-c { font-size: 12px; color: var(--muted); }

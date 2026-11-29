@@ -18,7 +18,6 @@
   </div>
   <nav class="tabs" id="tabs">
     <a href="#start">Новачку</a>
-    <a href="#bosses">Боси й дроп</a>
     <a href="#map">Мапа</a>
     <a href="#craft">Крафт</a>
     <a href="#items">Матеріали</a>
@@ -74,20 +73,6 @@
     </div>
   </section>
 
-  <section id="page-bosses" class="page">
-    <div class="toolbar">
-      <div class="seg" id="boss-gal"></div>
-      <div class="seg" id="boss-mode"></div>
-      <div class="seg" id="boss-diff"></div>
-    </div>
-    <div class="gal-head" id="boss-head"></div>
-    <div class="table-wrap"><table class="drops" id="boss-table"></table></div>
-    <p class="muted small">У кожній клітинці: <b>цикли × предметів</b> (наприклад, «1 × 3 предм.» — один цикл дропу,
-      у ньому рівно 3 предмети); далі матеріали з двома шансами — <b>у слоті</b> (ймовірність, що конкретний предмет буде
-      саме цим) і <b>за вбивство</b> (що впаде хоча б один). Загальні матеріали (кістки, черепи…) — в останньому рядку.
-      Натисни на ім'я боса — побачиш його на мапі; на матеріал — куди він іде.</p>
-  </section>
-
   <section id="page-map" class="page">
     <div class="toolbar">
       <div class="seg" id="map-gal"></div>
@@ -123,6 +108,9 @@
       <input type="search" id="item-q" placeholder="Пошук: напр. «клинок» або «череп»" autocomplete="off">
     </div>
     <div class="table-wrap"><table class="drops mats" id="item-table"></table></div>
+    <p class="muted small">У клітинці: <b>цикли × предметів</b> (наприклад, «соло 1 × 3 предм.» — один цикл дропу, у ньому рівно
+      3 предмети), далі матеріали з шансом <b>за вбивство</b> (що впаде хоча б один) окремо для соло й паті. Наведи на відсоток —
+      побачиш шанс <b>у слоті</b> (що конкретний предмет буде саме цим). Ім'я боса — показати на мапі; матеріал — шанси й рецепти.</p>
     <p class="muted small" id="item-extra"></p>
     <aside class="panel drawer" id="item-panel"></aside>
   </section>
