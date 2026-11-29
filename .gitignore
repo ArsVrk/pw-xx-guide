@@ -1,0 +1,6 @@
+﻿# Ignored: local tooling, raw game dumps and research notes stay on this PC only (see research/pipeline.md).
+/tools/
+/data/
+/research/
+/.claude/
+__pycache__/
