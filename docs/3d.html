@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="uk">
 <head>
 <meta charset="utf-8">
@@ -7,18 +7,21 @@
 <style>
   :root { --bg: #15120e; --panel: #26201a; --line: #3d3328; --text: #ece3d4; --muted: #a39580; --gold: #e0b45c; --gold2: #f3d58f; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", Roboto, Arial, sans-serif; overflow: hidden; }
-  #view { position: fixed; inset: 0; }
+  #view { position: fixed; inset: 0; touch-action: none; }
   .bar {
-    position: fixed; left: 12px; right: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center;
+    position: fixed; left: 12px; right: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
     background: rgba(38, 32, 26, .92); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; z-index: 2;
   }
   .bar a { color: var(--gold2); text-decoration: none; }
-  .bar b { color: var(--gold2); }
   .bar label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
-  .bar input[type=range] { accent-color: var(--gold); width: 180px; }
-  .bar button { font: inherit; background: #1f1a14; color: var(--gold2); border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; cursor: pointer; }
-  .hint { position: fixed; left: 12px; bottom: 10px; color: var(--muted); font-size: 12px; z-index: 2; }
-  #load { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); z-index: 1; }
+  .bar input[type=range] { accent-color: var(--gold); width: 150px; }
+  .bar input[type=checkbox] { accent-color: var(--gold); }
+  .seg { display: flex; background: #1f1a14; border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 2px; }
+  .seg button { font: inherit; color: var(--text); background: none; border: 0; padding: 4px 10px; border-radius: 7px; cursor: pointer; }
+  .seg button.on { background: var(--gold); color: #1a140e; font-weight: 600; }
+  .btn { font: inherit; background: #1f1a14; color: var(--gold2); border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; cursor: pointer; }
+  .hint { position: fixed; left: 12px; right: 12px; bottom: 10px; color: var(--muted); font-size: 12px; z-index: 2; pointer-events: none; }
+  #load { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); z-index: 1; pointer-events: none; }
   .boss { color: #fff; font-size: 12px; font-weight: 600; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 6px #000; white-space: nowrap;
     padding-left: 14px; position: relative; pointer-events: none; }
   .boss::before { content: ""; position: absolute; left: 0; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%;
@@ -27,17 +30,19 @@
 </head>
 <body>
 <div class="bar">
-  <a href="./#map/0">← до сайту</a>
-  <b>Галерея 1 «Золота маска» · 3D</b>
+  <a href="./#map">← до мапи</a>
+  <div class="seg" id="gal"></div>
+  <div class="seg" id="mode"></div>
+  <div class="seg" id="tier"></div>
   <label>Стіни до <input type="range" id="cut" min="1" max="60" step="0.5" value="8"> <span id="cutv"></span></label>
-  <label><input type="checkbox" id="bosses" checked> Боси (1-3, паті)</label>
-  <button id="reset">Скинути вигляд</button>
+  <label><input type="checkbox" id="bosses" checked> Боси</label>
+  <button class="btn" id="reset">Скинути вигляд</button>
 </div>
 <div id="view"></div>
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=12"></script>
+<script src="data.js?v=13"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -50,54 +55,34 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MapControls } from "three/addons/controls/MapControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
-const view = document.getElementById("view");
+const D = window.DATA;
+const MODEL_V = 6;   // версія файлів моделей (кеш браузера)
+const $ = (s) => document.querySelector(s);
+
+// стан: галерея (0…2), режим, рівень — з адреси #g/mode/tier, як на мапі
+const st = { g: 0, mode: "party", t: 2 };
+{
+  const [g, mode, t] = location.hash.slice(1).split("/");
+  if (g !== undefined && g !== "" && +g >= 0 && +g <= 2) st.g = +g;
+  if (mode === "solo" || mode === "party") st.mode = mode;
+  if (t !== undefined && t !== "" && +t >= 0 && +t <= 2) st.t = +t;
+}
+
+const view = $("#view");
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.localClippingEnabled = true;
 view.append(renderer.domElement);
 const labels = new CSS2DRenderer();
-labels.domElement.style.position = "absolute"; labels.domElement.style.inset = "0"; labels.domElement.style.pointerEvents = "none";
+Object.assign(labels.domElement.style, { position: "absolute", inset: "0", pointerEvents: "none" });
 view.append(labels.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x15120e);
-const camera = new THREE.PerspectiveCamera(45, 1, 1, 5000);
-// як на мапі: ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора; на телефоні — 1 палець тягне, 2 — обертають і наближають
+const camera = new THREE.PerspectiveCamera(45, 1, 1, 6000);
+// як на мапі: ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора
 const controls = new MapControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.dampingFactor = 0.12;
-controls.zoomToCursor = true;
-controls.screenSpacePanning = false;
-controls.minDistance = 15;
-controls.maxDistance = 1400;
-controls.maxPolarAngle = Math.PI * 0.47;
-
-// зріз відносно підлоги: шейдер читає висоту підлоги в кожній точці з текстури 3d/floor.png (1 піксель = 1 м мапи,
-// R·256 + G = дециметри) і прибирає все, що вище за підлогу + uCut
-const uCut = { value: 8 };
-const uFloor = { value: null };
-const uOff = { value: new THREE.Vector3(0, 0, 0) };   // зсув моделі: X мапи = x + uOff.x, Y мапи = z + uOff.y; висота = y + uOff.z
-const cut = document.getElementById("cut"), cutv = document.getElementById("cutv");
-const setCut = () => { uCut.value = +cut.value; cutv.textContent = `${cut.value} м над підлогою`; };
-new THREE.TextureLoader().load("3d/floor.png?v=1", (t) => {
-  t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false; t.colorSpace = THREE.NoColorSpace;
-  uFloor.value = t;
-});
-function addFloorCut(mat) {
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uCut, uFloor, uOff });
-    sh.vertexShader = "varying vec3 vLoc;\n" +
-      sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvLoc = position;");
-    sh.fragmentShader = "uniform float uCut;\nuniform sampler2D uFloor;\nuniform vec3 uOff;\nvarying vec3 vLoc;\n" +
-      sh.fragmentShader.replace("void main() {", `void main() {
-        vec2 m = vec2(vLoc.x + uOff.x, vLoc.z + uOff.y);
-        vec4 f = texture2D(uFloor, (floor(m) + 0.5) / 1024.0);
-        float fh = (f.r * 255.0 * 256.0 + f.g * 255.0) / 10.0;
-        if (f.b > 0.5 && vLoc.y + uOff.z - fh > uCut) discard;`);
-  };
-  mat.needsUpdate = true;
-}
-cut.addEventListener("input", setCut); setCut();
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.12, zoomToCursor: true, screenSpacePanning: false,
+  minDistance: 15, maxDistance: 1600, maxPolarAngle: Math.PI * 0.47 });
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
@@ -105,62 +90,128 @@ function resize() {
 }
 addEventListener("resize", resize); resize();
 
-let center = [0, 0, 0], model = null;
-function resetView() {
-  controls.target.set(0, 0, 0);
-  camera.position.set(0, 520, 260);
-  controls.update();
+// зріз відносно підлоги: шейдер читає висоту підлоги в кожній точці з 3d/floor.png (1 px = 1 м мапи, R·256 + G = дм)
+const uCut = { value: 8 }, uFloor = { value: null }, uOff = { value: new THREE.Vector3() };
+const cut = $("#cut"), cutv = $("#cutv");
+const setCut = () => { uCut.value = +cut.value; cutv.textContent = `${cut.value} м`; };
+cut.addEventListener("input", setCut); setCut();
+let floorPx = null;  // пікселі текстури висот — для міток босів
+new THREE.TextureLoader().load(`3d/floor.png?v=${MODEL_V}`, (t) => {
+  Object.assign(t, { magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, generateMipmaps: false, flipY: false, colorSpace: THREE.NoColorSpace });
+  uFloor.value = t;
+  const cv = document.createElement("canvas"); cv.width = cv.height = 1024;
+  const cx = cv.getContext("2d"); cx.drawImage(t.image, 0, 0); floorPx = cx.getImageData(0, 0, 1024, 1024).data;
+  placeBosses();
+});
+function addFloorCut(mat) {
+  mat.side = THREE.DoubleSide;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uCut, uFloor, uOff });
+    sh.vertexShader = "varying vec3 vLoc;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvLoc = position;");
+    sh.fragmentShader = "uniform float uCut;\nuniform sampler2D uFloor;\nuniform vec3 uOff;\nvarying vec3 vLoc;\n" +
+      sh.fragmentShader.replace("void main() {", `void main() {
+        vec2 m = vec2(vLoc.x + uOff.x, vLoc.z + uOff.y);
+        vec4 f = texture2D(uFloor, (floor(m) + 0.5) / 1024.0);
+        float fh = (f.r * 255.0 * 256.0 + f.g * 255.0) / 10.0;
+        float above = vLoc.y + uOff.z - fh;
+        // горизонтальна поверхня глибоко під підлогою — лава, земля під залами; стіни (вертикальні) лишаємо
+        vec3 nrm = normalize(cross(dFdx(vLoc), dFdy(vLoc)));
+        bool flatDeep = abs(nrm.y) > 0.7 && above < -4.0;
+        if (f.b < 0.5 || above > uCut || flatDeep) discard;`);
+  };
+  mat.needsUpdate = true;
 }
-document.getElementById("reset").onclick = resetView;
 
-new GLTFLoader().load("3d/g1.glb?v=3", (gltf) => {
-  document.getElementById("load").remove();
-  model = gltf.scene;
-  model.traverse((o) => {
-    if (o.isMesh) {
-      o.material.side = THREE.DoubleSide;
-      addFloorCut(o.material);
-    }
-    if (o.userData && o.userData.center) center = o.userData.center;
-  });
-  uOff.value.set(center[0] + 512, 512 - center[2], center[1]);
-  scene.add(model);
-  window.__3d = { scene, camera, model, renderer, THREE, controls };  // для налагодження
-  resetView();
-  addBosses();
-}, undefined, (e) => { document.getElementById("load").textContent = "Не вдалося завантажити модель: " + e.message; });
-
-// мітки босів Галереї 1 (паті, рівень 1-3): висоту беремо променем згори на модель
+let model = null, center = [0, 0, 0], box = new THREE.Box3();
+const cache = {};
 const bossGroup = new THREE.Group();
 scene.add(bossGroup);
-function addBosses() {
-  const D = window.DATA, g = D && D.galleries[0];
-  if (!g) return;
-  const ray = new THREE.Raycaster();
+
+function seg(el, opts, cur, pick) {
+  el.replaceChildren(...opts.map(([v, label, title]) => {
+    const b = document.createElement("button");
+    b.textContent = label; if (title) b.title = title;
+    if (String(v) === String(cur)) b.className = "on";
+    b.onclick = () => pick(v);
+    return b;
+  }));
+}
+function ui() {
+  const g = D.galleries[st.g];
+  seg($("#gal"), D.galleries.map((x, i) => [i, x.name, `«${x.title}» — ${x.area}`]), st.g, (v) => { st.g = +v; go(true); });
+  seg($("#mode"), [["solo", "Соло"], ["party", "Паті"]], st.mode, (v) => { st.mode = v; go(false); });
+  seg($("#tier"), g.tiers.map((x, i) => [i, `${g.id}-${i + 1}`, x]), st.t, (v) => { st.t = +v; go(false); });
+  history.replaceState(null, "", `#${st.g}/${st.mode}/${st.t}`);
+  $(".bar a").href = `./#map/${st.g}/${st.mode}/${st.t}`;
+}
+
+function resetView() {
+  const s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const r = Math.max(s.x, s.z);
+  controls.target.set(c.x, box.min.y, c.z);
+  camera.position.set(c.x, box.min.y + r * 0.75, c.z + r * 0.45);
+  controls.update();
+}
+$("#reset").onclick = resetView;
+
+function go(newGallery) {
+  ui();
+  if (newGallery || !model) loadModel(); else placeBosses();
+}
+
+function loadModel() {
+  const key = `g${st.g + 1}`;
+  $("#load").style.display = "grid"; $("#load").textContent = "Завантаження моделі…";
+  const show = (m) => {
+    if (model) scene.remove(model);
+    model = m; center = m.userData.center;
+    uOff.value.set(center[0] + 512, 512 - center[2], center[1]);
+    scene.add(model);
+    box = new THREE.Box3().setFromObject(model);
+    $("#load").style.display = "none";
+    resetView();
+    placeBosses();
+  };
+  if (cache[key]) return show(cache[key]);
+  new GLTFLoader().load(`3d/${key}.glb?v=${MODEL_V}`, (gltf) => {
+    const m = gltf.scene;
+    m.traverse((o) => {
+      if (o.isMesh) addFloorCut(o.material);
+      if (o.userData && o.userData.center) m.userData.center = o.userData.center;
+    });
+    cache[key] = m;
+    if (`g${st.g + 1}` === key) show(m);
+  }, undefined, (e) => { $("#load").textContent = "Не вдалося завантажити модель: " + e.message; });
+}
+
+// мітки босів обраної галереї / режиму / рівня; висота — точка перетину променя, найближча до підлоги
+function placeBosses() {
+  for (const o of [...bossGroup.children]) { bossGroup.remove(o); o.element?.remove(); }
+  if (!model || !floorPx) return;
+  const g = D.galleries[st.g], ray = new THREE.Raycaster(), seen = new Set();
   for (const b of g.bosses) {
-    const mid = (b.party || [])[2];
+    const mid = ((st.mode === "solo" ? b.solo : b.party) || [])[st.t];
     if (mid === null || mid === undefined) continue;
-    const p = D.monsters[mid].pos[0];
-    if (!p) continue;
-    const x = p[0] - 512 - center[0], z = -((512 - p[1]) - center[2]);
-    ray.set(new THREE.Vector3(x, 400, z), new THREE.Vector3(0, -1, 0));
-    // підлога під босом: точка перетину, найближча до висоти підлоги (_floor) у цьому місці
-    const hits = ray.intersectObject(model, true);
-    let y = 0, best = 1e9;
-    for (const hh of hits) {
-      const fa = hh.object.geometry.attributes._floor, f = hh.face;
-      if (!fa || !f) continue;
-      const fl = (fa.getX(f.a) + fa.getX(f.b) + fa.getX(f.c)) / 3, d = Math.abs(hh.point.y - fl);
-      if (d < best) { best = d; y = hh.point.y; }
+    for (const p of D.monsters[mid].pos) {
+      const key = `${Math.round(p[0] / 6)}_${Math.round(p[1] / 6)}`;
+      if (seen.has(key)) continue; seen.add(key);
+      const i = (Math.min(1023, Math.floor(p[1])) * 1024 + Math.min(1023, Math.floor(p[0]))) * 4;
+      const fh = (floorPx[i] * 256 + floorPx[i + 1]) / 10 - center[1];   // підлога в системі моделі
+      const x = p[0] - 512 - center[0], z = -((512 - p[1]) - center[2]);
+      ray.set(new THREE.Vector3(x, 1000, z), new THREE.Vector3(0, -1, 0));
+      let y = fh, best = 1e9;
+      for (const hh of ray.intersectObject(model, true)) { const d = Math.abs(hh.point.y - fh); if (d < best) { best = d; y = hh.point.y; } }
+      const el = document.createElement("div"); el.className = "boss"; el.textContent = b.name;
+      const obj = new CSS2DObject(el); obj.position.set(x, y + 3, z);
+      bossGroup.add(obj);
     }
-    const el = document.createElement("div"); el.className = "boss"; el.textContent = b.name;
-    const obj = new CSS2DObject(el); obj.position.set(x, y + 3, z);
-    bossGroup.add(obj);
   }
 }
-document.getElementById("bosses").onchange = (e) => { bossGroup.visible = e.target.checked; };
+$("#bosses").onchange = (e) => { bossGroup.visible = e.target.checked; };
 
+go(true);
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); labels.render(scene, camera); });
+window.__3d = { scene, camera, renderer, controls, THREE, get model() { return model; } };  // для налагодження
 </script>
 </body>
 </html>

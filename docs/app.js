@@ -253,6 +253,7 @@
     seg($("#map-gal"), [["all", "Уся мапа"], ...D.galleries.map((x, i) => [i, x.name, `«${x.title}» — ${x.area}`])],
       st.mg === null ? "all" : st.mg, (v) => go(v === "all" ? "#map" : mapHash(v, st.mm, st.mt)));
     const ms = $("#map-mode"), ts = $("#map-tier");
+    document.querySelector(".btn3d").href = `3d.html#${st.mg ?? 0}/${st.mm}/${st.mt ?? 2}`;
     ms.hidden = ts.hidden = !g;
     if (g) {
       seg(ms, [["solo", "Соло"], ["party", "Паті"]], st.mm, (v) => go(mapHash(st.mg, v, st.mt, st.sel)));
