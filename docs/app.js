@@ -122,15 +122,45 @@
 
   /* зум і перетягування: шар (розміром з вікно мапи) зсувається на VIEW.x/y px і масштабується в VIEW.k разів */
   const VIEW = { k: 1, x: 0, y: 0 };
+  const MAP_V = 11;  // версія картинок мапи (кеш браузера)
   const K_MIN = 0.8, K_MAX = 10;
   let lastPins = "";
   let lastFit;  // галерея, під яку востаннє підганяли вигляд
   const viewSize = () => $("#map-view").clientWidth || 1;
+  // детальні плитки (8 px/м, tiles/index.json) — лише коли на екрані більше ~3.5 px на метр
+  let tilesIx = null, tilesLoading = false;
+  function updateTiles() {
+    const S = viewSize(), need = (VIEW.k * S) / 1024 > 3.5;
+    $("#map-layer").classList.toggle("hires", need);
+    if (!need) return;
+    if (!tilesIx) {
+      if (!tilesLoading) {
+        tilesLoading = true;
+        fetch("img/tiles/index.json?v=" + MAP_V).then((r) => r.json()).then((ix) => {
+          tilesIx = ix;
+          const f = ix.m / 1024 * 100;
+          put($("#map-tiles"), ix.tiles.map(([c, r]) => h("img", { "data-src": `img/tiles/${c}_${r}.webp?v=${MAP_V}`, alt: "", draggable: "false",
+            "data-c": c, "data-r": r, style: `left:${c * f}%;top:${r * f}%;width:${f + 0.02}%;height:${f + 0.02}%` })));
+          updateTiles();
+        }).catch(() => { tilesLoading = false; });
+      }
+      return;
+    }
+    // видимі плитки (з запасом в одну) — підставляємо src; решта не вантажиться
+    const t = (tilesIx.m / 1024) * S * VIEW.k;  // розмір плитки на екрані, px
+    const c0 = Math.floor(-VIEW.x / t) - 1, c1 = Math.floor((S - VIEW.x) / t) + 1;
+    const r0 = Math.floor(-VIEW.y / t) - 1, r1 = Math.floor((S - VIEW.y) / t) + 1;
+    for (const img of $("#map-tiles").children) {
+      const c = +img.dataset.c, r = +img.dataset.r;
+      if (!img.src && c >= c0 && c <= c1 && r >= r0 && r <= r1) img.src = img.dataset.src;
+    }
+  }
   function applyView(animate) {
     const layer = $("#map-layer");
     layer.classList.toggle("anim", !!animate);
     layer.style.setProperty("--k", VIEW.k);
     layer.style.transform = `translate(${VIEW.x}px, ${VIEW.y}px) scale(${VIEW.k})`;
+    updateTiles();
   }
   function clampView() {
     const S = viewSize(), m = S * 0.35;

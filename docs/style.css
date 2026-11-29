@@ -310,3 +310,7 @@ table.cmp { table-layout: fixed; }
 .cmp-it { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .cmp td.pool { color: #a495ff; }
 .cmp td.pool .rn { color: var(--muted); font-size: 12px; width: auto; }
+
+#map-tiles { position: absolute; inset: 0; display: none; pointer-events: none; }
+.map-layer.hires #map-tiles { display: block; }
+#map-tiles img { position: absolute; display: block; user-select: none; }
