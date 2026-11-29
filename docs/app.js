@@ -35,7 +35,7 @@
   const put = (el, ...k) => el.replaceChildren(...kids(k));
   const add = (el, ...k) => el.append(...kids(k));
   const item = (id) => D.items[id] || { n: "#" + id, i: 0 };
-  const NAME_COLORS = [null, "#8f8fff", "#ffdc50", "#b65cff", "#ff7a26", "#ffffff", "#b0b0b0", "#62b6ff", "#6cfb4b", "#ff5a5a", "#80ffff"];
+  const NAME_COLORS = [null, "#8f8fff", "#ffdc50", "#b65cff", "#ff7a26", "#ffffff", "#b0b0b0", "#3fe08f", "#6cfb4b", "#ff5a5a", "#80ffff"];
   const nameEl = (id, extra = "") => h("span", { class: "iname", style: NAME_COLORS[item(id).c] ? `color:${NAME_COLORS[item(id).c]}` : null }, item(id).n + extra);
   const isSpirit = (id) => /^(Дух зброї|Зброя дух)/.test(item(id).n);
   const icon = (id, cls = "") => {
@@ -119,8 +119,9 @@
         b.note ? h("div", { class: "small muted" }, b.note) : null),
       rl.map((mid) => {
         if (mid === null) return h("td", { class: "na" }, "Немає");
-        const drops = D.monsters[mid].d.filter((d) => d.craft);
-        return h("td", {}, drops.length ? drops.map((d) => dropRow(d.id, d.c)) : h("span", { class: "muted" }, "—"));
+        const m = D.monsters[mid], main = m.d.filter((d) => d.craft && !isCommon(d.id));
+        return h("td", {}, h("div", { class: "cyc", title: "цикли дропу × предметів у кожному" }, dropShort(m)),
+          main.length ? dropTable(main, false, true) : h("span", { class: "muted" }, "лише загальні матеріали"));
       })));
     }
     add(t, h("tr", { class: "mobs" }, h("td", { class: "boss" }, "Звичайні моби", h("div", { class: "small muted" }, "найкращий шанс серед мобів")),
@@ -231,8 +232,12 @@
       h("div", { class: "muted small" }, `Разом у середньому ${String(+avg.toFixed(2)).replace(".", ",")} предм. за вбивство. ` +
         "Кожен предмет обирається зі списку окремо: «шанс у слоті» — ймовірність, що конкретний предмет буде саме цим; «за вбивство» — що впаде хоча б один."));
   }
-  const dropTable = (list, dim) => h("table", { class: "dtab" },
-    h("tr", {}, h("th", {}, "Предмет"), h("th", {}, "у слоті"), h("th", {}, "за вбивство")),
+  const dropShort = (m) => {
+    const k = m.dn.findIndex((x) => x > 0.999), top = m.dn.reduce((a, p, i) => (p > 0.0005 ? i : a), 0);
+    return `${m.dt} × ${k >= 0 ? k : "0–" + top} предм.`;
+  };
+  const dropTable = (list, dim, compact) => h("table", { class: "dtab" + (compact ? " compact" : "") },
+    compact ? null : h("tr", {}, h("th", {}, "Предмет"), h("th", {}, "у слоті"), h("th", {}, "за вбивство")),
     list.map((d) => h("tr", { class: dim ? "dim" : "", onclick: dim ? null : () => go("#items/" + d.id) },
       h("td", {}, h("div", { class: "tn" }, icon(d.id), nameEl(d.id))), h("td", { class: "num" }, fmt(d.p)),
       h("td", { class: "num " + chCls(d.c) }, fmt(d.c)))));
