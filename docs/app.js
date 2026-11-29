@@ -77,7 +77,7 @@
   const isCommon = (id) => (SRC[id] || []).some((x) => x.mob);
 
   const srcLabel = (s) => `${s.mob ? "Звичайні моби" : s.b.name} · ${code(D.galleries[s.gi], s.tier)} ${SRC_MODE[s.mode]}`;
-  const srcHash = (s) => (s.mob ? `#bosses/${s.gi}/${s.mode}` : `#map/${s.gi}/${s.mode}/${s.tier}/${s.b.key}`);
+  const srcHash = (s) => (s.mob ? `#bosses/${s.gi}/${s.mode}` : `#map/${s.gi}/${s.tier}/${s.b.key}`);
 
   const dropRow = (tid, c, opts = {}) => h("div", {
     class: "drop" + (opts.dim ? " dim" : "") + (opts.on ? " on" : ""),
@@ -99,7 +99,7 @@
   const tierSeg = (el, g, cur, onPick) => seg(el, g.tiers.map((x, i) => [i, code(g, i), x]), cur, onPick);
   const galSeg = (el, cur, onPick) => seg(el, D.galleries.map((x, i) => [i, x.name, `«${x.title}» — ${x.area}`]), cur, onPick);
 
-  const st = { bg: 0, bm: "solo", mg: 0, mm: "solo", mt: 0, sel: null, ck: 0, ct: 0, cs: null, item: null };
+  const st = { bg: 0, bm: "solo", mg: null, mt: null, ig: 0, sel: null, ck: 0, ct: 0, cs: null, item: null };
 
   /* ---------- Боси й дроп ---------- */
   function renderBosses() {
@@ -113,7 +113,7 @@
       const rl = recs(b, st.bm);
       if (!rl) continue;
       add(t, h("tr", {}, h("td", { class: "boss" }, h("button", { class: "boss-name",
-        onclick: () => { const ti = rl.findIndex((x) => x !== null); go(`#map/${st.bg}/${st.bm}/${ti}/${b.key}`); } }, b.name),
+        onclick: () => { const ti = rl.findIndex((x) => x !== null); go(`#map/${st.bg}/${ti}/${b.key}`); } }, b.name),
         b.note ? h("div", { class: "small muted" }, b.note) : null),
       rl.map((mid) => {
         if (mid === null) return h("td", { class: "na" }, "Немає");
@@ -126,53 +126,156 @@
   }
 
   /* ---------- Мапа ---------- */
+  // Мапа показує повний склад босів (паті, високий). Кроки: уся мапа з підписами → галерея (наближення) → рівень (боси).
+  const ALL = [0, 0, 1024, 1024];
+  let labelsBuilt = false;
+  function buildLabels() {
+    const box = $("#map-labels");
+    D.galleries.forEach((g, gi) => {
+      const [x0, y0, x1, y1] = g.bounds;
+      const [lx, ly] = g.label || [(x0 + x1) / 2, (y0 + y1) / 2];
+      add(box, h("div", { class: "lbl gal-lbl gl" + g.id, "data-g": gi, style: `left:${lx / 10.24}%;top:${ly / 10.24}%` },
+        h("b", {}, g.name), h("span", {}, `«${g.title}»`)));
+      for (const [name, x, y] of g.areas)
+        add(box, h("div", { class: "lbl area-lbl", "data-g": gi, style: `left:${x / 10.24}%;top:${y / 10.24}%` }, name));
+    });
+    labelsBuilt = true;
+  }
+
+  /* зум і перетягування: шар (розміром з вікно мапи) зсувається на VIEW.x/y px і масштабується в VIEW.k разів */
+  const VIEW = { k: 1, x: 0, y: 0 };
+  const K_MIN = 0.8, K_MAX = 10;
+  let lastPins = "";
+  let lastFit;  // галерея, під яку востаннє підганяли вигляд
+  const viewSize = () => $("#map-view").clientWidth || 1;
+  function applyView(animate) {
+    const layer = $("#map-layer");
+    layer.classList.toggle("anim", !!animate);
+    layer.style.setProperty("--k", VIEW.k);
+    layer.style.transform = `translate(${VIEW.x}px, ${VIEW.y}px) scale(${VIEW.k})`;
+  }
+  function clampView() {
+    const S = viewSize(), m = S * 0.35;
+    VIEW.k = Math.min(Math.max(VIEW.k, K_MIN), K_MAX);
+    const lo = S - S * VIEW.k - m, hi = m;
+    VIEW.x = Math.min(Math.max(VIEW.x, Math.min(lo, hi)), Math.max(lo, hi));
+    VIEW.y = Math.min(Math.max(VIEW.y, Math.min(lo, hi)), Math.max(lo, hi));
+  }
+  function fitView(animate) {
+    const S = viewSize(), PAD = 16, g = st.mg === null ? null : D.galleries[st.mg];
+    const [x0, y0, x1, y1] = g ? [g.bounds[0] - PAD, g.bounds[1] - PAD, g.bounds[2] + PAD, g.bounds[3] + PAD] : ALL;
+    VIEW.k = Math.min(1024 / (x1 - x0), 1024 / (y1 - y0));
+    VIEW.x = S / 2 - (VIEW.k * (x0 + x1) / 2 / 1024) * S;
+    VIEW.y = S / 2 - (VIEW.k * (y0 + y1) / 2 / 1024) * S;
+    applyView(animate);
+  }
+  function zoomAt(f, px, py, animate) {
+    const k2 = Math.min(Math.max(VIEW.k * f, K_MIN), K_MAX), r = k2 / VIEW.k;
+    VIEW.x = px - (px - VIEW.x) * r; VIEW.y = py - (py - VIEW.y) * r; VIEW.k = k2;
+    clampView(); applyView(animate);
+  }
+  function setupMapControls() {
+    const view = $("#map-view");
+    const rel = (e) => { const r = view.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    view.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0016), ...rel(e), false); }, { passive: false });
+    view.addEventListener("dblclick", (e) => { e.preventDefault(); zoomAt(2, ...rel(e), true); });
+    const pts = new Map();
+    let moved = 0, pinch = null;
+    view.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".map-ctrl")) return;
+      pts.set(e.pointerId, rel(e)); moved = 0; view.classList.add("drag");
+      if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId)) return;
+      const p = rel(e), q = pts.get(e.pointerId);
+      if (pts.size === 1) {
+        VIEW.x += p[0] - q[0]; VIEW.y += p[1] - q[1]; moved += Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]);
+        pts.set(e.pointerId, p); clampView(); applyView(false);
+      } else if (pts.size === 2) {
+        pts.set(e.pointerId, p);
+        const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (pinch) zoomAt(d / pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, false);
+        pinch = d; moved += 10;
+      }
+    });
+    const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) view.classList.remove("drag"); };
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    // після перетягування не вважати відпускання кліком по босу
+    view.addEventListener("click", (e) => { if (moved > 5) { e.stopPropagation(); e.preventDefault(); } }, true);
+    const S = () => viewSize() / 2;
+    add(view, h("div", { class: "map-ctrl" },
+      h("button", { title: "Наблизити", onclick: () => zoomAt(1.6, S(), S(), true) }, "+"),
+      h("button", { title: "Віддалити", onclick: () => zoomAt(1 / 1.6, S(), S(), true) }, "−"),
+      h("button", { title: "Показати всю галерею", onclick: () => fitView(true) }, "⤢")));
+    window.addEventListener("resize", () => fitView(false));
+  }
+
   function renderMap() {
-    const g = D.galleries[st.mg];
-    galSeg($("#map-gal"), st.mg, (v) => go(`#map/${v}/${st.mm}/${st.mt}`));
-    modeSegs($("#map-mode"), $("#map-diff"), g, st.mm, (v) => go(`#map/${st.mg}/${v}/${st.mt}`));
-    tierSeg($("#map-tier"), g, st.mt, (v) => go(`#map/${st.mg}/${st.mm}/${v}`));
+    if (!labelsBuilt) { buildLabels(); setupMapControls(); }
+    const g = st.mg === null ? null : D.galleries[st.mg];
+    seg($("#map-gal"), [["all", "Уся мапа"], ...D.galleries.map((x, i) => [i, x.name, `«${x.title}» — ${x.area}`])],
+      st.mg === null ? "all" : st.mg, (v) => go(v === "all" ? "#map" : `#map/${v}`));
+    const ts = $("#map-tier");
+    ts.hidden = !g;
+    if (g) seg(ts, g.tiers.map((x, i) => [i, code(g, i), x]), st.mt, (v) => go(`#map/${st.mg}/${v}`));
+
+    const layer = $("#map-layer");
+    if (st.mg !== lastFit) { lastFit = st.mg; fitView(true); }
+    const showBosses = g && st.mt !== null;
+    layer.classList.toggle("bosses", !!showBosses);
+    layer.classList.toggle("overview", !g);
+    document.querySelectorAll("#map-labels .lbl").forEach((el) =>
+      el.classList.toggle("dim", !!g && +el.dataset.g !== st.mg));
+
     const pins = $("#map-pins");
     put(pins);
-    // наближення до області галереї: межі всіх точок її босів + поле
-    const all = g.bosses.flatMap((b) => [...(b.solo || []), ...(b.party || [])]).filter((x) => x !== null)
-      .flatMap((mid) => D.monsters[mid].pos);
-    const PAD = 70;
-    const x0 = Math.max(0, Math.min(...all.map((p) => p[0])) - PAD), x1 = Math.min(1024, Math.max(...all.map((p) => p[0])) + PAD);
-    const y0 = Math.max(0, Math.min(...all.map((p) => p[1])) - PAD), y1 = Math.min(1024, Math.max(...all.map((p) => p[1])) + PAD);
-    const bw = x1 - x0, bh = y1 - y0;
-    $("#map-box").style.aspectRatio = `${bw} / ${bh}`;
-    Object.assign($("#map-img").style, { position: "absolute", width: `${102400 / bw}%`, maxWidth: "none",
-      left: `${-x0 / bw * 100}%`, top: `${-y0 / bh * 100}%` });
+    const pinKey = `${st.mg}/${st.mt}`, still = pinKey === lastPins;  // лише вибір боса — без анімації появи
+    lastPins = pinKey;
     const shown = [];
-    for (const b of g.bosses) {
-      const mid = (recs(b, st.mm) || [])[st.mt];
+    if (showBosses) for (const b of g.bosses) {
+      const mid = (b.party || [])[st.mt];
       if (mid === null || mid === undefined) continue;
       const pts = [];
-      for (const p of D.monsters[mid].pos) if (!pts.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 8)) pts.push(p);
+      for (const p of D.monsters[mid].pos) if (!pts.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 6)) pts.push(p);
       shown.push(b);
-      pts.forEach((p, i) => {
-        const style = `left:${(p[0] - x0) / bw * 100}%;top:${(p[1] - y0) / bh * 100}%`;
-        add(pins, h("div", { class: "pin" + (st.sel === b.key ? " sel" : ""), style, title: b.name,
-          onclick: () => go(`#map/${st.mg}/${st.mm}/${st.mt}/${b.key}`) }));
-        if (i === 0) add(pins, h("div", { class: "pin-label", style }, b.name));
-      });
+      pts.forEach((p, i) => add(pins, h("div", {
+        class: "pin" + (st.sel === b.key ? " sel" : "") + (still ? " still" : ""), title: b.name,
+        style: `left:${p[0] / 10.24}%;top:${p[1] / 10.24}%;animation-delay:${shown.length * 40}ms`,
+        onclick: () => go(`#map/${st.mg}/${st.mt}/${b.key}`),
+      }, i === 0 ? h("span", {}, b.name) : null)));
     }
+
     const panel = $("#map-panel");
-    const head = `${code(g, st.mt)} · ${MODES[st.mm]}`;
-    const b = shown.find((x) => x.key === st.sel);
-    if (!b) {
-      put(panel, h("h3", {}, head), h("div", { class: "sub" }, `${g.name} «${g.title}» · ${g.tiers[st.mt]}`),
-        shown.length ? h("p", { class: "muted" }, "Натисни на точку боса, щоб побачити дроп.")
-          : h("p", { class: "muted" }, "Тут босів немає."),
-        shown.map((x) => h("div", {}, h("button", { class: "boss-name", onclick: () => go(`#map/${st.mg}/${st.mm}/${st.mt}/${x.key}`) }, x.name))));
+    if (!g) {
+      put(panel, h("h3", {}, "Храм сутінок"), h("p", {}, "Три галереї — три частини карти. Обери галерею зверху — мапа наблизиться до неї."),
+        D.galleries.map((x, i) => h("div", { class: "drop", onclick: () => go(`#map/${i}`) },
+          h("span", { class: "nm" }, h("b", {}, x.name), ` «${x.title}»`, h("div", { class: "arch" }, x.area)))));
       return;
     }
-    const m = D.monsters[recs(b, st.mm)[st.mt]];
+    if (!showBosses) {
+      put(panel, h("h3", {}, `${g.name} «${g.title}»`), h("div", { class: "sub" }, g.area),
+        h("p", {}, "Обери рівень (" + g.tiers.map((_, i) => code(g, i)).join(", ") + ") — з'являться боси."),
+        h("p", { class: "muted small" }, "На мапі — повний склад босів (паті, високий режим)."));
+      return;
+    }
+    const b = shown.find((x) => x.key === st.sel);
+    if (!b) {
+      put(panel, h("h3", {}, `${code(g, st.mt)}`), h("div", { class: "sub" }, `${g.name} «${g.title}» · ${g.tiers[st.mt]}`),
+        h("p", { class: "muted" }, "Натисни на боса на мапі або в списку."),
+        shown.map((x) => h("div", {}, h("button", { class: "boss-name", onclick: () => go(`#map/${st.mg}/${st.mt}/${x.key}`) }, x.name),
+          x.solo ? null : h("span", { class: "tag" }, "лише високий"))));
+      return;
+    }
+    const m = D.monsters[b.party[st.mt]];
     const craft = m.d.filter((d) => d.craft), other = m.d.filter((d) => !d.craft);
-    put(panel, h("h3", {}, b.name), h("div", { class: "sub" }, head, h("span", { class: "arch" }, ` · у грі «${m.n}»`)),
+    put(panel, h("h3", {}, b.name), h("div", { class: "sub" }, `${code(g, st.mt)} · паті${b.solo ? "" : ", лише високий"}`,
+      h("span", { class: "arch" }, ` · у грі «${m.n}»`)),
       b.note ? h("div", { class: "note" }, b.note) : null,
       h("h4", {}, "Матеріали для крафту"), craft.length ? craft.map((d) => dropRow(d.id, d.c)) : h("p", { class: "muted" }, "Немає."),
-      other.length ? [h("h4", {}, "Інший дроп"), other.map((d) => dropRow(d.id, d.c, { dim: true, onclick: () => {} }))] : null);
+      other.length ? [h("h4", {}, "Інший дроп"), other.map((d) => dropRow(d.id, d.c, { dim: true, onclick: () => {} }))] : null,
+      b.solo ? h("p", { class: "muted small" }, "Шанси — для паті. Соло-шанси — на вкладці «Боси й дроп».") : null);
   }
 
   /* ---------- Крафт ---------- */
@@ -236,39 +339,52 @@
   }
 
   /* ---------- Матеріали ---------- */
-  function renderItems() {
-    const q = $("#item-q").value.trim().toLowerCase();
-    const match = (id) => !q || item(id).n.toLowerCase().includes(q);
-    const all = Object.keys(USES).map(Number).filter(match);
-    const byName = (a, b) => item(a).n.localeCompare(item(b).n, "uk");
-    const list = $("#item-list");
-    put(list);
-    const section = (title, sub) => add(list, h("div", { class: "list-head" }, title, sub ? h("span", { class: "arch" }, " " + sub) : null));
-    const rows = (ids, tagOf) => add(list, ids.sort(byName).map((id) => dropRow(id, null, { on: st.item === id, tag: tagOf ? tagOf(id) : null })));
+  // Таблиця як у класичних гайдах: бос × рівень, у клітинці — матеріали для крафту (соло й паті разом).
+  const dropsAt = (b, t) => {
+    const ids = [];
+    for (const mid of [(b.party || [])[t], (b.solo || [])[t]]) if (mid !== null && mid !== undefined)
+      for (const d of D.monsters[mid].d) if (d.craft && !ids.includes(d.id)) ids.push(d.id);
+    return ids;
+  };
+  const available = (b, t) => [(b.party || [])[t], (b.solo || [])[t]].some((x) => x !== null && x !== undefined);
 
-    const common = all.filter(isCommon);
-    if (common.length) { section("Загальні", "— зі звичайних мобів, у всіх галереях"); rows(common); }
-    D.galleries.forEach((g, gi) => {
-      const parts = ["solo", "pm", "ph"].map((mode) => {
-        const ids = all.filter((id) => !isCommon(id) && (SRC[id] || []).some((x) => x.gi === gi && x.mode === mode));
-        return [mode, ids];
-      }).filter(([, ids]) => ids.length);
-      if (!parts.length) return;
-      section(`${g.name} «${g.title}»`, `— ${g.area}`);
-      for (const [mode, ids] of parts) {
-        add(list, h("div", { class: "list-sub" }, mode === "solo" ? "Соло" : mode === "pm" ? "Паті" : "Паті · лише високий"));
-        rows(ids, (id) => [...new Set(SRC[id].filter((x) => x.gi === gi && x.mode === mode).map((x) => code(g, x.tier)))].sort().join(", "));
-      }
-    });
-    const other = all.filter((id) => isSpirit(id) || id === POLY);
-    if (other.length) { section("Інше", "— поліматеріал і духи зброї"); rows(other); }
+  function renderItems() {
+    const g = D.galleries[st.ig];
+    galSeg($("#item-gal"), st.ig, (v) => { st.ig = +v; renderItems(); });
+    const q = $("#item-q").value.trim().toLowerCase();
+    const chip = (id) => h("div", {
+      class: "chip" + (st.item === id ? " on" : "") + (q ? (item(id).n.toLowerCase().includes(q) ? " hit" : " miss") : ""),
+      title: item(id).n, onclick: () => go("#items/" + id),
+    }, icon(id), h("span", {}, item(id).n));
+    const t = $("#item-table");
+    put(t, h("tr", {}, h("th", {}, "Бос"), h("th", {}, "Режим"),
+      g.tiers.map((x, i) => h("th", {}, code(g, i), h("div", { class: "arch" }, x)))));
+    for (const b of g.bosses) add(t, h("tr", {},
+      h("td", { class: "boss" }, h("button", { class: "boss-name", onclick: () => go(`#map/${st.ig}`) }, b.name),
+        b.note ? h("div", { class: "small muted" }, b.note) : null),
+      h("td", { class: "mode" }, b.solo ? "Соло / Паті" : "Паті", h("div", {}, b.solo ? "Середній / Високий" : "Високий")),
+      g.tiers.map((_, i) => {
+        if (!available(b, i)) return h("td", { class: "na" }, "Немає");
+        const ids = dropsAt(b, i);
+        return h("td", {}, ids.length ? ids.map(chip) : h("span", { class: "muted" }, "—"));
+      })));
+    add(t, h("tr", { class: "mobs" }, h("td", { class: "boss" }, "Моби, скрині"), h("td", { class: "mode" }, "Соло / Паті"),
+      g.tiers.map((_, i) => {
+        const ids = [];
+        for (const m of ["solo", "pm"]) for (const [tid] of mobsOf(g, m)[i] || []) if (!ids.includes(tid)) ids.push(tid);
+        return h("td", {}, ids.map(chip));
+      })));
+    put($("#item-extra"), "Ще в рецептах: ", h("a", { onclick: () => go("#items/" + POLY) }, "Поліматеріал"),
+      " (плавиться з т3-ресурсів) і «Духи зброї» (з розбору речей попереднього рівня).");
 
     const panel = $("#item-panel");
     const id = st.item;
-    if (!id) { put(panel, h("p", { class: "muted" }, "Обери матеріал зі списку. Біля назви — у яких рівнях він падає (1-1 = галерея 1, перший рівень).")); return; }
+    panel.classList.toggle("open", !!id);
+    if (!id) { put(panel); return; }
     const uses = USES[id] || [];
     const s = SRC[id] || [];
     put(panel,
+      h("button", { class: "close", title: "Закрити", onclick: () => go("#items") }, "×"),
       h("div", { class: "title-row" }, icon(id, "big"), h("h3", {}, item(id).n)),
       h("h4", {}, "Де взяти"),
       id === POLY ? h("p", {}, NOTES.poly)
@@ -295,11 +411,13 @@
     if (name === "bosses") {
       st.bg = n(a[0], st.bg); st.bm = MODES[a[1]] ? a[1] : st.bm; renderBosses();
     } else if (name === "map") {
-      st.mg = n(a[0], st.mg); st.mm = MODES[a[1]] ? a[1] : st.mm; st.mt = n(a[2], st.mt); st.sel = a[3] || null; renderMap();
+      st.mg = n(a[0], null); st.mt = st.mg === null ? null : n(a[1], null); st.sel = a[2] || null; renderMap();
     } else if (name === "craft") {
       st.ck = n(a[0], st.ck); st.ct = n(a[1], 0); st.cs = a[2] === undefined ? null : +a[2]; renderCraft();
     } else if (name === "items") {
-      st.item = a[0] ? +a[0] : null; renderItems();
+      st.item = a[0] ? +a[0] : null;
+      if (st.item && SRC[st.item] && SRC[st.item].length && !SRC[st.item].some((x) => x.gi === st.ig)) st.ig = SRC[st.item][0].gi;
+      renderItems();
     }
     if (a.length === 0 || name === "start") window.scrollTo(0, 0);
   }

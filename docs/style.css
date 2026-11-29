@@ -104,7 +104,7 @@ table.drops { border-collapse: collapse; width: 100%; min-width: 720px; }
 }
 .ic.big { transform: scale(1.5); margin: 8px; }
 
-.map-layout, .craft-layout, .items-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.map-layout, .craft-layout, .items-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
 .map-box { position: relative; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
   max-height: calc(100vh - 150px); background: #2a2118; }
 .map-box img { display: block; height: auto; }
@@ -170,3 +170,65 @@ table.drops { border-collapse: collapse; width: 100%; min-width: 720px; }
 .stats .pool { color: #7fb3ff; }
 .stats .desc { color: var(--good); font-size: 13px; margin-top: 4px; }
 [hidden] { display: none !important; }
+
+/* ---- мапа: шар з картинкою наближається до галереї ---- */
+.map-view {
+  position: relative; overflow: hidden; aspect-ratio: 1; width: min(100%, calc(100vh - 150px)); justify-self: center;
+  border-radius: var(--radius); border: 1px solid var(--line); background: #241d16;
+}
+.map-layer { position: absolute; inset: 0; transform-origin: 0 0; --k: 1; }
+.map-layer.anim { transition: transform .8s cubic-bezier(.4, 0, .2, 1); }
+.map-view { touch-action: none; cursor: grab; }
+.map-view.drag { cursor: grabbing; }
+.map-layer img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+.lbl, .pin { position: absolute; transform: translate(-50%, -50%) scale(calc(1 / var(--k))); }
+.lbl { pointer-events: none; text-align: center; white-space: nowrap; color: #fff6e0; transition: opacity .5s;
+  text-shadow: 0 0 4px #000, 0 0 3px #000, 0 0 8px #000; }
+.area-lbl { font-size: 14px; font-weight: 600; }
+.gal-lbl { font-size: 22px; display: flex; flex-direction: column; line-height: 1.15; }
+.gal-lbl span { font-size: 14px; font-weight: 400; color: var(--gold2); }
+.gal-lbl.gl1 b { color: var(--g1); } .gal-lbl.gl2 b { color: #ff9a7c; } .gal-lbl.gl3 b { color: #9fcaff; }
+/* уся мапа — назви галерей і залів; галерея — лише зали (чужі бліді); рівень — підписи зникають, з'являються боси */
+.gal-lbl { opacity: 0; }
+.map-layer.overview .gal-lbl { opacity: 1; }
+.map-layer.overview .area-lbl { opacity: .8; font-size: 12px; }
+.lbl.dim { opacity: .25; }
+.map-layer.bosses .lbl { opacity: 0; }
+.pin {
+  width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; background: #e2483a; cursor: pointer;
+  box-shadow: 0 0 0 2px #0008, 0 0 10px #e2483a; animation: pin-in .45s both;
+}
+.pin span {
+  position: absolute; left: 20px; top: 50%; transform: translateY(-50%); white-space: nowrap; font-size: 13px; font-weight: 600;
+  color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 6px #000; pointer-events: none;
+}
+.pin.sel { background: var(--gold2); box-shadow: 0 0 0 2px #0008, 0 0 16px var(--gold2); z-index: 2; }
+@keyframes pin-in { from { opacity: 0; transform: translate(-50%, -50%) scale(calc(2 / var(--k))); } }
+
+/* ---- матеріали: класична таблиця ---- */
+table.mats { min-width: 820px; }
+.mats td.mode { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.chip { display: flex; align-items: center; gap: 6px; padding: 2px 6px 2px 2px; margin: 2px 0; border-radius: 6px; cursor: pointer; font-size: 13px; line-height: 1.2; }
+.chip:hover { background: var(--bg2); }
+.chip.on { background: #4a3a20; box-shadow: 0 0 0 1px var(--gold) inset; }
+.chip.hit { background: #3d3420; }
+.chip.miss { opacity: .3; }
+
+.drawer {
+  position: fixed; top: 76px; right: 16px; bottom: 16px; width: min(360px, calc(100vw - 32px)); max-height: none; z-index: 20;
+  box-shadow: 0 10px 40px #000a; transform: translateX(calc(100% + 24px)); transition: transform .3s ease;
+}
+.drawer.open { transform: none; }
+.close { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: var(--muted); font-size: 22px; cursor: pointer; }
+.close:hover { color: var(--gold2); }
+table.mats { min-width: 760px; }
+.mats td.mode div { margin-top: 2px; }
+@media (max-width: 900px) { .drawer { top: auto; height: 70vh; } }
+
+.map-ctrl { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 4px; z-index: 5; }
+.map-ctrl button {
+  width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: rgba(31, 26, 20, .9);
+  color: var(--gold2); font-size: 18px; line-height: 1; cursor: pointer;
+}
+.map-ctrl button:hover { border-color: var(--gold); }
+.pin.still { animation: none; }

@@ -88,16 +88,17 @@
   <section id="page-map" class="page">
     <div class="toolbar">
       <div class="seg" id="map-gal"></div>
-      <div class="seg" id="map-mode"></div>
-      <div class="seg" id="map-diff"></div>
       <div class="seg" id="map-tier"></div>
     </div>
     <div class="map-layout">
-      <div class="map-box" id="map-box">
-        <img src="img/map.jpg" alt="Мапа Храму сутінок" id="map-img">
-        <div id="map-pins"></div>
+      <div class="map-view" id="map-view">
+        <div class="map-layer" id="map-layer">
+          <img src="img/map_hd.webp" alt="Мапа Храму сутінок" id="map-img">
+          <div id="map-labels"></div>
+          <div id="map-pins"></div>
+        </div>
       </div>
-      <aside class="panel" id="map-panel"><p class="muted">Натисни на точку боса.</p></aside>
+      <aside class="panel" id="map-panel"></aside>
     </div>
   </section>
 
@@ -114,12 +115,12 @@
 
   <section id="page-items" class="page">
     <div class="toolbar">
-      <input type="search" id="item-q" placeholder="Назва матеріалу, напр. «клинок» або «череп»" autocomplete="off">
+      <div class="seg" id="item-gal"></div>
+      <input type="search" id="item-q" placeholder="Пошук: напр. «клинок» або «череп»" autocomplete="off">
     </div>
-    <div class="items-layout">
-      <div id="item-list" class="item-list"></div>
-      <aside class="panel" id="item-panel"><p class="muted">Обери матеріал.</p></aside>
-    </div>
+    <div class="table-wrap"><table class="drops mats" id="item-table"></table></div>
+    <p class="muted small" id="item-extra"></p>
+    <aside class="panel drawer" id="item-panel"></aside>
   </section>
 </main>
 
