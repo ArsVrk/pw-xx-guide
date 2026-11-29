@@ -332,32 +332,146 @@
       (s.desc || []).filter((l) => !/^Розкладається/.test(l)).map((l) => h("div", { class: "desc" }, l)));
   }
 
+  /* ---- повний ланцюжок крафту: річ ← дух зброї ← річ попереднього рівня ← … ---- */
+  const cellOf = (t) => { const at = CELL[t]; return at ? D.crafts[at.ki].tabs[at.ti].cells[at.ci] : null; };
+  const skillOf = (t) => { const at = CELL[t]; return at ? D.crafts[at.ki].skill : ""; };
+  const chainPick = {};  // дух зброї → обрана річ, яку розбирати (якщо варіантів кілька)
+  // дерево: вузол {t, mult, c, choices, kids}; kids — речі, які треба розібрати на «дух зброї»
+  function buildTree(t, mult = 1, depth = 0) {
+    const c = cellOf(t);
+    if (!c || depth > 12) return null;
+    const node = { t, mult, c, choices: [], kids: [] };
+    for (const [id, n] of c.m) if (isSpirit(id)) {
+      const opts = (D.spirit_from[id] || []).filter((x) => cellOf(x));
+      const pick = opts.includes(chainPick[id]) ? chainPick[id] : opts[0];
+      node.choices.push({ sp: id, opts, pick });
+      const kid = pick ? buildTree(pick, mult * n, depth + 1) : null;
+      if (kid) node.kids.push(kid);
+    }
+    return node;
+  }
+  function renderChain(t) {
+    const box = $("#craft-chain");
+    const root = t ? buildTree(t) : null;
+    if (!root || !root.kids.length) { put(box); box.hidden = true; return; }
+    box.hidden = false;
+    const total = {};
+    let crafts = 0;
+    const walk = (nd) => { crafts++; for (const [id, n] of nd.c.m) if (!isSpirit(id)) total[id] = (total[id] || 0) + n * nd.mult; nd.kids.forEach(walk); };
+    walk(root);
+    const ids = Object.keys(total).map(Number).sort((a, b) => (a === POLY) - (b === POLY) || isCommon(a) - isCommon(b) || total[b] - total[a]);
+    const nodeEl = (nd) => h("li", {},
+      h("div", { class: "chain-h" }, h("span", { class: "chain-it", onclick: () => { const at = CELL[nd.t]; go(`#craft/${at.ki}/${at.ti}/${at.ci}`); } },
+        icon(nd.t), nameEl(nd.t, nd.mult > 1 ? ` ×${nd.mult}` : "")), h("span", { class: "tag" }, `${skillOf(nd.t)} рів. ${nd.c.lv}`)),
+      h("div", { class: "chain-m" }, nd.c.m.map(([id, n]) => {
+        const ch = nd.choices.find((x) => x.sp === id);
+        if (ch && ch.opts.length > 1) {
+          const sel = h("select", { title: "Яку річ розбирати на цей дух" },
+            ch.opts.map((o) => h("option", { value: o, selected: o === ch.pick ? "selected" : null }, item(o).n)));
+          sel.addEventListener("change", () => { chainPick[id] = +sel.value; renderChain(t); });
+          return h("span", { class: "mini spirit" }, icon(id), "розбери: ", sel);
+        }
+        return h("span", { class: "mini" + (ch ? " spirit" : ""), title: item(id).n, onclick: () => go("#items/" + id) },
+          icon(id), ch ? (ch.pick ? "розбір речі нижче" : "розбір речі (не з цих котлів)") : `×${n * nd.mult}`);
+      })),
+      nd.kids.length ? h("ul", { class: "tree" }, nd.kids.map(nodeEl)) : null);
+    put(box, h("h3", {}, "Повний ланцюжок: ", nameEl(t)),
+      h("p", { class: "muted small" }, `Щоб зробити цю річ з нуля, треба ${crafts} крафтів. Кожна річ робиться з «духу зброї», який дає розбір ` +
+        "речі під нею, — тож крафтити починають знизу."),
+      h("ul", { class: "tree root" }, nodeEl(root)),
+      h("h4", {}, "Разом матеріалів"),
+      h("div", { class: "totals" }, ids.map((id) => dropRow(id, null, { count: total[id] }))));
+  }
+
+  /* ---- підказка при наведенні на річ у котлі ---- */
+  const tip = h("div", { class: "tip", hidden: true });
+  document.body.append(tip);
+  const canHover = window.matchMedia("(hover: hover)").matches;
+  function showTip(e, t, lv, skill) {
+    if (!canHover) return;
+    put(tip, h("div", { class: "tip-h" }, nameEl(t)), h("div", { class: "sub" }, `Крафт: ${skill}, рівень ${lv}`), statsBlock(t));
+    tip.hidden = false;
+    moveTip(e);
+  }
+  function moveTip(e) {
+    const r = tip.getBoundingClientRect();
+    let x = e.clientX + 16, y = e.clientY + 16;
+    if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 16;
+    if (y + r.height > innerHeight - 8) y = Math.max(8, innerHeight - r.height - 8);
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  }
+  const hideTip = () => { tip.hidden = true; };
+
+  /* ---- порівняння речей ---- */
+  const CMP = [];
+  const statNum = (x) => (typeof x.value === "number" ? (x.max !== undefined ? (x.value + x.max) / 2 : x.value) : parseFloat(x.value));
+  const statTxt = (x) => `${x.plus ? "+" : ""}${num(x.value)}${x.max !== undefined ? "-" + num(x.max) : ""}`;
+  function toggleCmp(t) {
+    const i = CMP.indexOf(t);
+    if (i >= 0) CMP.splice(i, 1); else { CMP.push(t); if (CMP.length > 4) CMP.shift(); }
+    renderCraft();
+  }
+  function renderCompare() {
+    const box = $("#craft-compare");
+    box.hidden = !CMP.length;
+    if (!CMP.length) { put(box); return; }
+    const S = CMP.map((t) => D.stats[t] || {});
+    const rows = [];
+    const names = [];
+    for (const s of S) for (const x of s.stats || []) if (!names.includes(x.name)) names.push(x.name);
+    for (const nm of names) rows.push([nm, S.map((s) => (s.stats || []).find((x) => x.name === nm)), true]);
+    for (const k of ["level", "strength", "dexterity", "intelligence", "endurance"])
+      if (S.some((s) => s.req && s.req[k])) rows.push([`Вимога: ${REQ[k].toLowerCase()}`, S.map((s) => (s.req && s.req[k] ? { value: s.req[k] } : null)), false]);
+    put(box, h("div", { class: "cmp-h" }, h("h3", {}, "Порівняння"), h("button", { class: "linkbtn", onclick: () => { CMP.length = 0; renderCraft(); } }, "очистити")),
+      h("div", { class: "table-wrap" }, h("table", { class: "cmp" },
+        h("tr", {}, h("th", {}), CMP.map((t) => h("th", {}, h("div", { class: "chain-it", onclick: () => { const at = CELL[t]; go(`#craft/${at.ki}/${at.ti}/${at.ci}`); } },
+          icon(t), nameEl(t)), h("button", { class: "linkbtn", onclick: () => toggleCmp(t) }, "прибрати")))),
+        h("tr", {}, h("td", { class: "rn" }, "Тип"), S.map((s) => h("td", {}, s.subtype || "—"))),
+        rows.map(([nm, vals, higher]) => {
+          const nums = vals.map((v) => (v ? statNum(v) : NaN)).filter((v) => !isNaN(v));
+          const best = nums.length > 1 && Math.max(...nums) !== Math.min(...nums) ? (higher ? Math.max(...nums) : Math.min(...nums)) : NaN;
+          return h("tr", {}, h("td", { class: "rn" }, nm), vals.map((v) => h("td", { class: v && statNum(v) === best ? "best" : "" }, v ? statTxt(v) : "—")));
+        }),
+        h("tr", {}, h("td", { class: "rn" }, "Додаткові властивості"), S.map((s) => h("td", { class: "pool" },
+          s.pool && s.pool.items.length ? [s.pool.count ? `${s.pool.count} з: ` : "", s.pool.items.map((p, i) => [i ? h("br") : null, propText(p)])] : "—"))))));
+  }
+
   function renderCraft() {
     const k = D.crafts[st.ck];
     if (st.ct >= k.tabs.length) st.ct = 0;
     seg($("#craft-kind"), D.crafts.map((x, i) => [i, x.title]), st.ck, (v) => go(`#craft/${v}/0`));
     seg($("#craft-tab"), k.tabs.map((x, i) => [i, x.title || i + 1]), st.ct, (v) => go(`#craft/${st.ck}/${v}`));
     const tab = k.tabs[st.ct];
-    put($("#craft-grid"), tab.cells.map((c, i) => c
-      ? h("div", { class: "cell" + (st.cs === i ? " on" : ""), title: item(c.t).n, onclick: () => go(`#craft/${st.ck}/${st.ct}/${i}`) },
-        icon(c.t), h("span", { class: "lv" }, c.lv))
-      : h("div", { class: "cell empty" })));
+    put($("#craft-grid"), tab.cells.map((c, i) => {
+      if (!c) return h("div", { class: "cell empty" });
+      const el = h("div", { class: "cell" + (st.cs === i ? " on" : "") + (CMP.includes(c.t) ? " cmp-on" : ""), onclick: () => { hideTip(); go(`#craft/${st.ck}/${st.ct}/${i}`); } },
+        icon(c.t), h("span", { class: "lv" }, c.lv));
+      el.addEventListener("mouseenter", (e) => showTip(e, c.t, c.lv, k.skill));
+      el.addEventListener("mousemove", moveTip);
+      el.addEventListener("mouseleave", hideTip);
+      return el;
+    }));
+    // інтерфейс з картинками в атласі — заголовок у підказці замість title
+    renderCompare();
     const panel = $("#craft-panel");
     const c = st.cs !== null ? tab.cells[st.cs] : null;
     if (!c) {
       put(panel, h("h3", {}, `Котел: ${k.title}`), h("p", {}, k.npc ? `У грі: «${k.npc}». ` : "", `Котли стоять у: ${CITY}.`),
         h("p", { class: "muted" }, "Обери річ у котлі. Цифра в кутку — потрібний рівень навички."));
+      renderChain(null);
       return;
     }
     const sp = SPIRIT_OF[c.t];
     put(panel,
       h("div", { class: "title-row" }, icon(c.t, "big"), h("h3", {}, nameEl(c.t))),
       h("div", { class: "sub" }, `Крафт: ${k.skill}, рівень ${c.lv}`),
+      h("button", { class: "btn", onclick: () => toggleCmp(c.t) }, CMP.includes(c.t) ? "− Прибрати з порівняння" : "+ До порівняння"),
       statsBlock(c.t),
       sp ? h("div", { class: "sub" }, "Розбирається на: ", h("a", { onclick: () => go("#items/" + sp) }, item(sp).n)) : null,
       h("h4", {}, "Матеріали"),
       c.m.map(([id, n]) => [dropRow(id, null, { count: n }), sourcesBlock(id)]),
       c.m.some(([id]) => isSpirit(id)) ? h("div", { class: "note" }, NOTES.spirit) : null);
+    renderChain(c.t);
   }
 
   /* ---------- Матеріали ---------- */
