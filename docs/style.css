@@ -255,3 +255,6 @@ table.dtab { width: 100%; border-collapse: collapse; font-size: 13px; }
 .chip { align-items: flex-start; }
 .chip-t { display: flex; flex-direction: column; }
 .chip-c { font-size: 12px; color: var(--muted); }
+
+.check { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; cursor: pointer; user-select: none; }
+.check input { accent-color: var(--gold); width: 16px; height: 16px; }

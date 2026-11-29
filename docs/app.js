@@ -374,12 +374,14 @@
     const g = D.galleries[st.ig];
     galSeg($("#item-gal"), st.ig, (v) => { st.ig = +v; renderItems(); });
     const q = $("#item-q").value.trim().toLowerCase();
+    const showCh = $("#item-ch").checked;
+    $("#item-legend").hidden = !showCh;
     // ch — [{lbl, d}] шанси для соло / паті (d — запис дропу {p, c} або число c)
     const chip = (id, ch = []) => h("div", {
       class: "chip" + (st.item === id ? " on" : "") + (q ? (item(id).n.toLowerCase().includes(q) ? " hit" : " miss") : ""),
       title: item(id).n, onclick: () => go("#items/" + id),
     }, icon(id), h("div", { class: "chip-t" }, nameEl(id),
-      ch.length ? h("div", { class: "chip-c" }, ch.map((x, i) => {
+      showCh && ch.length ? h("div", { class: "chip-c" }, ch.map((x, i) => {
         const c = typeof x.d === "number" ? x.d : x.d.c;
         return [i ? " · " : "", h("span", { class: chCls(c), title: typeof x.d === "number" ? null : `у слоті ${fmt(x.d.p)}` }, fmt(c)),
           ch.length > 1 || x.lbl ? " " + x.lbl : ""];
@@ -398,7 +400,7 @@
         const ms = [["соло", (b.solo || [])[i]], ["паті", (b.party || [])[i]]].filter(([, mid]) => mid !== null && mid !== undefined)
           .map(([lbl, mid]) => ({ lbl, m: D.monsters[mid] }));
         return h("td", {},
-          h("div", { class: "cyc", title: "цикли дропу × предметів у кожному" }, ms.map((x, k) => [k ? " · " : "", `${x.lbl} ${dropShort(x.m)}`])),
+          showCh ? h("div", { class: "cyc", title: "цикли дропу × предметів у кожному" }, ms.map((x, k) => [k ? " · " : "", `${x.lbl} ${dropShort(x.m)}`])) : null,
           ids.length ? ids.map((id) => chip(id, ms.map((x) => ({ lbl: x.lbl, d: x.m.d.find((d) => d.id === id) })).filter((x) => x.d)))
             : h("span", { class: "muted" }, "лише загальні"));
       })));
@@ -435,6 +437,12 @@
       }));
   }
   $("#item-q").addEventListener("input", renderItems);
+  // «Показувати шанси дропу» — за замовчуванням вимкнено; вибір пам'ятаємо в браузері
+  try { $("#item-ch").checked = localStorage.getItem("xx.showChances") === "1"; } catch (e) { /* без сховища — просто вимкнено */ }
+  $("#item-ch").addEventListener("change", () => {
+    try { localStorage.setItem("xx.showChances", $("#item-ch").checked ? "1" : "0"); } catch (e) { /* ігноруємо */ }
+    renderItems();
+  });
 
   /* ---------- маршрути ---------- */
   function route() {

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Храм сутінок — путівник</title>
 <meta name="description" content="Путівник українською по данжу «Священний храм сутінок» (ХХ) у Perfect World: з яких босів що падає, мапа, усі рецепти котлів.">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header class="top">
@@ -106,9 +106,10 @@
     <div class="toolbar">
       <div class="seg" id="item-gal"></div>
       <input type="search" id="item-q" placeholder="Пошук: напр. «клинок» або «череп»" autocomplete="off">
+      <label class="check"><input type="checkbox" id="item-ch"> Показувати шанси дропу</label>
     </div>
     <div class="table-wrap"><table class="drops mats" id="item-table"></table></div>
-    <p class="muted small">У клітинці: <b>цикли × предметів</b> (наприклад, «соло 1 × 3 предм.» — один цикл дропу, у ньому рівно
+    <p class="muted small" id="item-legend" hidden>У клітинці: <b>цикли × предметів</b> (наприклад, «соло 1 × 3 предм.» — один цикл дропу, у ньому рівно
       3 предмети), далі матеріали з шансом <b>за вбивство</b> (що впаде хоча б один) окремо для соло й паті. Наведи на відсоток —
       побачиш шанс <b>у слоті</b> (що конкретний предмет буде саме цим). Ім'я боса — показати на мапі; матеріал — шанси й рецепти.</p>
     <p class="muted small" id="item-extra"></p>
@@ -117,7 +118,7 @@
 </main>
 
 <footer class="foot">Неофіційний фанатський путівник. Perfect World належить своїм правовласникам.</footer>
-<script src="data.js"></script>
-<script src="app.js"></script>
+<script src="data.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
