@@ -334,8 +334,7 @@
       (s.stats || []).map((x) => h("div", {}, statLine(x))),
       s.classes && s.classes.length < ALL_CLASSES ? h("div", {}, "Обмеження за класом: " + s.classes.join(", ")) : null,
       Object.entries(s.req || {}).map(([k, v]) => h("div", {}, `${REQ_LINE[k] || k}: ${v}`)),
-      pool ? [h("div", { class: "gt-pool" }, pool.count ? `Випадкові додаткові властивості (${pool.count} з них):` : "Додаткові властивості:"),
-        pool.items.map((x) => h("div", { class: "gt-prop" }, propText(x)))] : null,
+      pool ? pool.items.map((x) => h("div", { class: "gt-prop" }, propText(x))) : null,
       (s.desc || []).length ? [h("div", { class: "gt-gap" }), s.desc.map((l) => h("div", { class: "gt-desc" }, l))] : null,
       foot ? h("div", { class: "gt-foot" }, foot) : null);
   }
@@ -397,7 +396,7 @@
   const canHover = window.matchMedia("(hover: hover)").matches;
   function showTip(e, t, lv, skill) {
     if (!canHover) return;
-    put(tip, statsBlock(t, true, `Крафт: ${skill}, рівень ${lv}`) || h("div", { class: "gt-title" }, nameEl(t)));
+    put(tip, statsBlock(t, true) || h("div", { class: "gt-title" }, nameEl(t)));
     tip.hidden = false;
     moveTip(e);
   }
@@ -442,8 +441,7 @@
           return h("tr", {}, h("td", { class: "rn" }, nm), vals.map((v) => h("td", { class: v && statNum(v) === best ? "best" : "" }, v ? statTxt(v) : "—")));
         }),
         h("tr", {}, h("td", { class: "rn" }, "Додаткові властивості"), S.map((s) => h("td", { class: "pool" },
-          s.pool && s.pool.items.length ? [s.pool.count ? h("div", { class: "rn" }, `випадкові, ${s.pool.count} з них:`) : null,
-            s.pool.items.map((p) => h("div", {}, propText(p)))] : "—"))))));
+          s.pool && s.pool.items.length ? [s.pool.items.map((p) => h("div", {}, propText(p)))] : "—"))))));
   }
 
   function renderCraft() {
