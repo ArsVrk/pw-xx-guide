@@ -317,19 +317,27 @@
   const num = (v) => (typeof v === "number" ? v.toLocaleString("uk-UA") : v);
   const propText = (p) => p.only_text ? p.name
     : `${p.name} ${p.value < 0 ? "" : "+"}${num(p.value)}${p.max !== undefined ? "~" + num(p.max) : ""}${p.pct ? "%" : ""}${p.unit ? " " + p.unit : ""}`;
-  function statsBlock(tid) {
+  // Підказка в стилі гри (як у PW_Chornarada/gear_tip.js): назва → тип → рівень → характеристики →
+  // обмеження за класом → вимоги → можливі додаткові властивості → опис.
+  const REQ_LINE = { level: "Потрібний рівень", strength: "Потрібна сила", dexterity: "Потрібна спритність",
+    intelligence: "Потрібний інтелект", endurance: "Потрібна витривалість", reputation: "Потрібна репутація" };
+  const ALL_CLASSES = 12;  // CyberPW: маска 4095 — усі класи
+  const statLine = (x) => `${x.name} ${x.plus && x.value >= 0 ? "+" : ""}${num(x.value)}${x.max !== undefined ? (x.plus ? "~" : "-") + num(x.max) : ""}`;
+  function statsBlock(tid, withTitle = false, foot = null) {
     const s = D.stats[tid];
     if (!s) return null;
-    const req = Object.entries(s.req || {}).map(([k, v]) => `${REQ[k] || k} ${v}`).join(" · ");
     const pool = s.pool && s.pool.items.length ? s.pool : null;
-    return h("div", { class: "stats" },
-      s.subtype ? h("div", { class: "sub" }, s.subtype) : null,
-      (s.stats || []).map((x) => h("div", {}, `${x.name}: ${x.plus ? "+" : ""}${num(x.value)}${x.max !== undefined ? "-" + num(x.max) : ""}`)),
-      req ? h("div", { class: "req" }, "Вимоги: " + req) : null,
-      s.classes && s.classes.length < 10 ? h("div", { class: "req" }, "Класи: " + s.classes.join(", ")) : null,
-      pool ? [h("div", { class: "pool-h" }, pool.count ? `Додаткові властивості (${pool.count} з):` : "Додаткові властивості:"),
-        pool.items.map((p) => h("div", { class: "pool" }, propText(p)))] : null,
-      (s.desc || []).filter((l) => !/^Розкладається/.test(l)).map((l) => h("div", { class: "desc" }, l)));
+    return h("div", { class: "gear-tip" },
+      withTitle ? h("div", { class: "gt-title" }, nameEl(tid)) : null,
+      s.subtype ? h("div", {}, s.subtype) : null,
+      s.rank !== undefined ? h("div", {}, `Рівень ${s.rank}`) : null,
+      (s.stats || []).map((x) => h("div", {}, statLine(x))),
+      s.classes && s.classes.length < ALL_CLASSES ? h("div", {}, "Обмеження за класом: " + s.classes.join(", ")) : null,
+      Object.entries(s.req || {}).map(([k, v]) => h("div", {}, `${REQ_LINE[k] || k}: ${v}`)),
+      pool ? [h("div", { class: "gt-pool" }, pool.count ? `Випадкові додаткові властивості (${pool.count} з них):` : "Додаткові властивості:"),
+        pool.items.map((x) => h("div", { class: "gt-prop" }, propText(x)))] : null,
+      (s.desc || []).length ? [h("div", { class: "gt-gap" }), s.desc.map((l) => h("div", { class: "gt-desc" }, l))] : null,
+      foot ? h("div", { class: "gt-foot" }, foot) : null);
   }
 
   /* ---- повний ланцюжок крафту: річ ← дух зброї ← річ попереднього рівня ← … ---- */
@@ -389,7 +397,7 @@
   const canHover = window.matchMedia("(hover: hover)").matches;
   function showTip(e, t, lv, skill) {
     if (!canHover) return;
-    put(tip, h("div", { class: "tip-h" }, nameEl(t)), h("div", { class: "sub" }, `Крафт: ${skill}, рівень ${lv}`), statsBlock(t));
+    put(tip, statsBlock(t, true, `Крафт: ${skill}, рівень ${lv}`) || h("div", { class: "gt-title" }, nameEl(t)));
     tip.hidden = false;
     moveTip(e);
   }
@@ -424,8 +432,9 @@
       if (S.some((s) => s.req && s.req[k])) rows.push([`Вимога: ${REQ[k].toLowerCase()}`, S.map((s) => (s.req && s.req[k] ? { value: s.req[k] } : null)), false]);
     put(box, h("div", { class: "cmp-h" }, h("h3", {}, "Порівняння"), h("button", { class: "linkbtn", onclick: () => { CMP.length = 0; renderCraft(); } }, "очистити")),
       h("div", { class: "table-wrap" }, h("table", { class: "cmp" },
-        h("tr", {}, h("th", {}), CMP.map((t) => h("th", {}, h("div", { class: "chain-it", onclick: () => { const at = CELL[t]; go(`#craft/${at.ki}/${at.ti}/${at.ci}`); } },
-          icon(t), nameEl(t)), h("button", { class: "linkbtn", onclick: () => toggleCmp(t) }, "прибрати")))),
+        h("tr", {}, h("th", {}), CMP.map((t) => h("th", {}, h("div", { class: "cmp-it" },
+          h("div", { class: "chain-it", onclick: () => { const at = CELL[t]; go(`#craft/${at.ki}/${at.ti}/${at.ci}`); } }, icon(t), nameEl(t)),
+          h("button", { class: "linkbtn", onclick: () => toggleCmp(t) }, "прибрати"))))),
         h("tr", {}, h("td", { class: "rn" }, "Тип"), S.map((s) => h("td", {}, s.subtype || "—"))),
         rows.map(([nm, vals, higher]) => {
           const nums = vals.map((v) => (v ? statNum(v) : NaN)).filter((v) => !isNaN(v));
@@ -433,7 +442,8 @@
           return h("tr", {}, h("td", { class: "rn" }, nm), vals.map((v) => h("td", { class: v && statNum(v) === best ? "best" : "" }, v ? statTxt(v) : "—")));
         }),
         h("tr", {}, h("td", { class: "rn" }, "Додаткові властивості"), S.map((s) => h("td", { class: "pool" },
-          s.pool && s.pool.items.length ? [s.pool.count ? `${s.pool.count} з: ` : "", s.pool.items.map((p, i) => [i ? h("br") : null, propText(p)])] : "—"))))));
+          s.pool && s.pool.items.length ? [s.pool.count ? h("div", { class: "rn" }, `випадкові, ${s.pool.count} з них:`) : null,
+            s.pool.items.map((p) => h("div", {}, propText(p)))] : "—"))))));
   }
 
   function renderCraft() {
