@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Храм сутінок — 3D</title>
+<style>
+  :root { --bg: #15120e; --panel: #26201a; --line: #3d3328; --text: #ece3d4; --muted: #a39580; --gold: #e0b45c; --gold2: #f3d58f; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", Roboto, Arial, sans-serif; overflow: hidden; }
+  #view { position: fixed; inset: 0; }
+  .bar {
+    position: fixed; left: 12px; right: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center;
+    background: rgba(38, 32, 26, .92); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; z-index: 2;
+  }
+  .bar a { color: var(--gold2); text-decoration: none; }
+  .bar b { color: var(--gold2); }
+  .bar label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .bar input[type=range] { accent-color: var(--gold); width: 180px; }
+  .bar button { font: inherit; background: #1f1a14; color: var(--gold2); border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; cursor: pointer; }
+  .hint { position: fixed; left: 12px; bottom: 10px; color: var(--muted); font-size: 12px; z-index: 2; }
+  #load { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); z-index: 1; }
+  .boss { color: #fff; font-size: 12px; font-weight: 600; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 6px #000; white-space: nowrap;
+    padding-left: 14px; position: relative; pointer-events: none; }
+  .boss::before { content: ""; position: absolute; left: 0; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%;
+    background: #e2483a; border: 2px solid #fff; box-sizing: border-box; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <a href="./#map/0">← до сайту</a>
+  <b>Галерея 1 «Золота маска» · 3D</b>
+  <label>Стіни до <input type="range" id="cut" min="1" max="60" step="0.5" value="8"> <span id="cutv"></span></label>
+  <label><input type="checkbox" id="bosses" checked> Боси (1-3, паті)</label>
+  <button id="reset">Скинути вигляд</button>
+</div>
+<div id="view"></div>
+<div id="load">Завантаження моделі…</div>
+<div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
+
+<script src="data.js?v=12"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MapControls } from "three/addons/controls/MapControls.js";
+import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+
+const view = document.getElementById("view");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.localClippingEnabled = true;
+view.append(renderer.domElement);
+const labels = new CSS2DRenderer();
+labels.domElement.style.position = "absolute"; labels.domElement.style.inset = "0"; labels.domElement.style.pointerEvents = "none";
+view.append(labels.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x15120e);
+const camera = new THREE.PerspectiveCamera(45, 1, 1, 5000);
+// як на мапі: ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора; на телефоні — 1 палець тягне, 2 — обертають і наближають
+const controls = new MapControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.12;
+controls.zoomToCursor = true;
+controls.screenSpacePanning = false;
+controls.minDistance = 15;
+controls.maxDistance = 1400;
+controls.maxPolarAngle = Math.PI * 0.47;
+
+// зріз відносно підлоги: шейдер читає висоту підлоги в кожній точці з текстури 3d/floor.png (1 піксель = 1 м мапи,
+// R·256 + G = дециметри) і прибирає все, що вище за підлогу + uCut
+const uCut = { value: 8 };
+const uFloor = { value: null };
+const uOff = { value: new THREE.Vector3(0, 0, 0) };   // зсув моделі: X мапи = x + uOff.x, Y мапи = z + uOff.y; висота = y + uOff.z
+const cut = document.getElementById("cut"), cutv = document.getElementById("cutv");
+const setCut = () => { uCut.value = +cut.value; cutv.textContent = `${cut.value} м над підлогою`; };
+new THREE.TextureLoader().load("3d/floor.png?v=1", (t) => {
+  t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false; t.colorSpace = THREE.NoColorSpace;
+  uFloor.value = t;
+});
+function addFloorCut(mat) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uCut, uFloor, uOff });
+    sh.vertexShader = "varying vec3 vLoc;\n" +
+      sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvLoc = position;");
+    sh.fragmentShader = "uniform float uCut;\nuniform sampler2D uFloor;\nuniform vec3 uOff;\nvarying vec3 vLoc;\n" +
+      sh.fragmentShader.replace("void main() {", `void main() {
+        vec2 m = vec2(vLoc.x + uOff.x, vLoc.z + uOff.y);
+        vec4 f = texture2D(uFloor, (floor(m) + 0.5) / 1024.0);
+        float fh = (f.r * 255.0 * 256.0 + f.g * 255.0) / 10.0;
+        if (f.b > 0.5 && vLoc.y + uOff.z - fh > uCut) discard;`);
+  };
+  mat.needsUpdate = true;
+}
+cut.addEventListener("input", setCut); setCut();
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize); resize();
+
+let center = [0, 0, 0], model = null;
+function resetView() {
+  controls.target.set(0, 0, 0);
+  camera.position.set(0, 520, 260);
+  controls.update();
+}
+document.getElementById("reset").onclick = resetView;
+
+new GLTFLoader().load("3d/g1.glb?v=3", (gltf) => {
+  document.getElementById("load").remove();
+  model = gltf.scene;
+  model.traverse((o) => {
+    if (o.isMesh) {
+      o.material.side = THREE.DoubleSide;
+      addFloorCut(o.material);
+    }
+    if (o.userData && o.userData.center) center = o.userData.center;
+  });
+  uOff.value.set(center[0] + 512, 512 - center[2], center[1]);
+  scene.add(model);
+  window.__3d = { scene, camera, model, renderer, THREE, controls };  // для налагодження
+  resetView();
+  addBosses();
+}, undefined, (e) => { document.getElementById("load").textContent = "Не вдалося завантажити модель: " + e.message; });
+
+// мітки босів Галереї 1 (паті, рівень 1-3): висоту беремо променем згори на модель
+const bossGroup = new THREE.Group();
+scene.add(bossGroup);
+function addBosses() {
+  const D = window.DATA, g = D && D.galleries[0];
+  if (!g) return;
+  const ray = new THREE.Raycaster();
+  for (const b of g.bosses) {
+    const mid = (b.party || [])[2];
+    if (mid === null || mid === undefined) continue;
+    const p = D.monsters[mid].pos[0];
+    if (!p) continue;
+    const x = p[0] - 512 - center[0], z = -((512 - p[1]) - center[2]);
+    ray.set(new THREE.Vector3(x, 400, z), new THREE.Vector3(0, -1, 0));
+    // підлога під босом: точка перетину, найближча до висоти підлоги (_floor) у цьому місці
+    const hits = ray.intersectObject(model, true);
+    let y = 0, best = 1e9;
+    for (const hh of hits) {
+      const fa = hh.object.geometry.attributes._floor, f = hh.face;
+      if (!fa || !f) continue;
+      const fl = (fa.getX(f.a) + fa.getX(f.b) + fa.getX(f.c)) / 3, d = Math.abs(hh.point.y - fl);
+      if (d < best) { best = d; y = hh.point.y; }
+    }
+    const el = document.createElement("div"); el.className = "boss"; el.textContent = b.name;
+    const obj = new CSS2DObject(el); obj.position.set(x, y + 3, z);
+    bossGroup.add(obj);
+  }
+}
+document.getElementById("bosses").onchange = (e) => { bossGroup.visible = e.target.checked; };
+
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); labels.render(scene, camera); });
+</script>
+</body>
+</html>
+

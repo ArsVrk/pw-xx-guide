@@ -314,3 +314,7 @@ table.cmp { table-layout: fixed; }
 #map-tiles { position: absolute; inset: 0; display: none; pointer-events: none; }
 .map-layer.hires #map-tiles { display: block; }
 #map-tiles img { position: absolute; display: block; user-select: none; }
+
+.btn3d { display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 9px; border: 1px solid var(--gold);
+  color: var(--gold2); text-decoration: none; font-weight: 600; background: var(--bg2); }
+.btn3d:hover { background: var(--panel); }
