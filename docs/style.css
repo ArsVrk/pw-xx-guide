@@ -109,7 +109,7 @@ table.drops { border-collapse: collapse; width: 100%; min-width: 720px; }
   max-height: calc(100vh - 150px); background: #2a2118; }
 .map-box img { display: block; height: auto; }
 .pin {
-  position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
+  position: absolute; width: 18px; height: 18px; border-radius: 50%;
   border: 2px solid #fff; background: #e2483a; cursor: pointer; box-shadow: 0 0 0 2px #0008, 0 0 10px #e2483a;
 }
 .pin.sel { background: var(--gold2); box-shadow: 0 0 0 2px #0008, 0 0 14px var(--gold2); z-index: 2; }

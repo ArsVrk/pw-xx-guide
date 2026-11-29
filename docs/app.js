@@ -183,6 +183,8 @@
     let moved = 0, pinch = null;
     view.addEventListener("pointerdown", (e) => {
       if (e.target.closest(".map-ctrl")) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;  // тягнемо лише лівою кнопкою
+      e.preventDefault();  // інакше браузер починає «перетягувати картинку» і рух ловиться не там
       pts.set(e.pointerId, rel(e)); moved = 0; view.classList.add("drag");
       if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
     });
@@ -247,6 +249,18 @@
       }, i === 0 ? h("span", {}, b.name) : null)));
     }
 
+    // вибраний бос поза видимою частиною мапи — плавно центруємо на ньому
+    const selB = shown.find((x) => x.key === st.sel);
+    if (selB) {
+      const p = D.monsters[selB.party[st.mt]].pos[0], S = viewSize();
+      if (p) {
+        const sx = VIEW.x + (VIEW.k * p[0] / 1024) * S, sy = VIEW.y + (VIEW.k * p[1] / 1024) * S;
+        if (sx < S * 0.12 || sx > S * 0.88 || sy < S * 0.12 || sy > S * 0.88) {
+          VIEW.x = S / 2 - (VIEW.k * p[0] / 1024) * S; VIEW.y = S / 2 - (VIEW.k * p[1] / 1024) * S;
+          clampView(); applyView(true);
+        }
+      }
+    }
     const panel = $("#map-panel");
     if (!g) {
       put(panel, h("h3", {}, "Храм сутінок"), h("p", {}, "Три галереї — три частини карти. Обери галерею зверху — мапа наблизиться до неї."),
@@ -360,7 +374,8 @@
     put(t, h("tr", {}, h("th", {}, "Бос"), h("th", {}, "Режим"),
       g.tiers.map((x, i) => h("th", {}, code(g, i), h("div", { class: "arch" }, x)))));
     for (const b of g.bosses) add(t, h("tr", {},
-      h("td", { class: "boss" }, h("button", { class: "boss-name", onclick: () => go(`#map/${st.ig}`) }, b.name),
+      h("td", { class: "boss" }, h("button", { class: "boss-name", title: "Показати на мапі",
+        onclick: () => go(`#map/${st.ig}/${g.tiers.findIndex((_, i) => (b.party || [])[i] != null)}/${b.key}`) }, b.name),
         b.note ? h("div", { class: "small muted" }, b.note) : null),
       h("td", { class: "mode" }, b.solo ? "Соло / Паті" : "Паті", h("div", {}, b.solo ? "Середній / Високий" : "Високий")),
       g.tiers.map((_, i) => {
