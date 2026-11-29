@@ -35,6 +35,8 @@
   const put = (el, ...k) => el.replaceChildren(...kids(k));
   const add = (el, ...k) => el.append(...kids(k));
   const item = (id) => D.items[id] || { n: "#" + id, i: 0 };
+  const NAME_COLORS = [null, "#8f8fff", "#ffdc50", "#b65cff", "#ff7a26", "#ffffff", "#b0b0b0", "#62b6ff", "#6cfb4b", "#ff5a5a", "#80ffff"];
+  const nameEl = (id, extra = "") => h("span", { class: "iname", style: NAME_COLORS[item(id).c] ? `color:${NAME_COLORS[item(id).c]}` : null }, item(id).n + extra);
   const isSpirit = (id) => /^(Дух зброї|Зброя дух)/.test(item(id).n);
   const icon = (id, cls = "") => {
     const i = item(id).i, c = D.sprite_cols, s = D.icon;
@@ -77,12 +79,12 @@
   const isCommon = (id) => (SRC[id] || []).some((x) => x.mob);
 
   const srcLabel = (s) => `${s.mob ? "Звичайні моби" : s.b.name} · ${code(D.galleries[s.gi], s.tier)} ${SRC_MODE[s.mode]}`;
-  const srcHash = (s) => (s.mob ? `#bosses/${s.gi}/${s.mode}` : `#map/${s.gi}/${s.tier}/${s.b.key}`);
+  const srcHash = (s) => (s.mob ? `#bosses/${s.gi}/${s.mode}` : `#map/${s.gi}/${s.mode === "solo" ? "solo" : "party"}/${s.tier}/${s.b.key}`);
 
   const dropRow = (tid, c, opts = {}) => h("div", {
     class: "drop" + (opts.dim ? " dim" : "") + (opts.on ? " on" : ""),
     onclick: opts.onclick || (() => go("#items/" + tid)),
-  }, icon(tid), h("span", { class: "nm" }, item(tid).n + (opts.count ? " ×" + opts.count : ""),
+  }, icon(tid), h("span", { class: "nm" }, nameEl(tid, opts.count ? " ×" + opts.count : ""),
     opts.tag ? h("span", { class: "tag" }, opts.tag) : null),
   c !== undefined && c !== null ? h("span", { class: chCls(c) }, fmt(c)) : null);
 
@@ -99,7 +101,7 @@
   const tierSeg = (el, g, cur, onPick) => seg(el, g.tiers.map((x, i) => [i, code(g, i), x]), cur, onPick);
   const galSeg = (el, cur, onPick) => seg(el, D.galleries.map((x, i) => [i, x.name, `«${x.title}» — ${x.area}`]), cur, onPick);
 
-  const st = { bg: 0, bm: "solo", mg: null, mt: null, ig: 0, sel: null, ck: 0, ct: 0, cs: null, item: null };
+  const st = { bg: 0, bm: "solo", mg: null, mm: "party", mt: null, ig: 0, sel: null, ck: 0, ct: 0, cs: null, item: null };
 
   /* ---------- Боси й дроп ---------- */
   function renderBosses() {
@@ -113,7 +115,7 @@
       const rl = recs(b, st.bm);
       if (!rl) continue;
       add(t, h("tr", {}, h("td", { class: "boss" }, h("button", { class: "boss-name",
-        onclick: () => { const ti = rl.findIndex((x) => x !== null); go(`#map/${st.bg}/${ti}/${b.key}`); } }, b.name),
+        onclick: () => { const ti = rl.findIndex((x) => x !== null); go(`#map/${st.bg}/${st.bm === "solo" ? "solo" : "party"}/${ti}/${b.key}`); } }, b.name),
         b.note ? h("div", { class: "small muted" }, b.note) : null),
       rl.map((mid) => {
         if (mid === null) return h("td", { class: "na" }, "Немає");
@@ -214,14 +216,38 @@
     window.addEventListener("resize", () => fitView(false));
   }
 
+  // соло — лише соло-боси; паті — повний склад (високий режим)
+  const mapRecs = (b) => (st.mm === "solo" ? b.solo : b.party) || [];
+  const mapHash = (gi, mode, t, key) => `#map/${gi}/${mode}` + (t === null || t === undefined ? "" : `/${t}`) + (key ? `/${key}` : "");
+
+  // як падає дроп: цикли × кількість предметів, кожен предмет — зі списку
+  function dropInfo(m) {
+    const dn = m.dn, exact = dn.findIndex((x) => x > 0.999);
+    const per = exact >= 0 ? `рівно ${exact} ${exact === 1 ? "предмет" : "предмети"}`
+      : dn.map((p, k) => (p > 0.0005 ? `${k} — ${fmt(p)}` : null)).filter(Boolean).join(", ") + " (кількість предметів)";
+    const avg = m.dt * dn.reduce((s, p, k) => s + p * k, 0);
+    return h("div", { class: "dropinfo" },
+      h("div", {}, h("b", {}, m.dt === 1 ? "1 цикл дропу" : `${m.dt} цикл${m.dt < 5 ? "и" : "ів"} дропу`), `; у кожному — ${per}.`),
+      h("div", { class: "muted small" }, `Разом у середньому ${String(+avg.toFixed(2)).replace(".", ",")} предм. за вбивство. ` +
+        "Кожен предмет обирається зі списку окремо: «шанс у слоті» — ймовірність, що конкретний предмет буде саме цим; «за вбивство» — що впаде хоча б один."));
+  }
+  const dropTable = (list, dim) => h("table", { class: "dtab" },
+    h("tr", {}, h("th", {}, "Предмет"), h("th", {}, "у слоті"), h("th", {}, "за вбивство")),
+    list.map((d) => h("tr", { class: dim ? "dim" : "", onclick: dim ? null : () => go("#items/" + d.id) },
+      h("td", {}, h("div", { class: "tn" }, icon(d.id), nameEl(d.id))), h("td", { class: "num" }, fmt(d.p)),
+      h("td", { class: "num " + chCls(d.c) }, fmt(d.c)))));
+
   function renderMap() {
     if (!labelsBuilt) { buildLabels(); setupMapControls(); }
     const g = st.mg === null ? null : D.galleries[st.mg];
     seg($("#map-gal"), [["all", "Уся мапа"], ...D.galleries.map((x, i) => [i, x.name, `«${x.title}» — ${x.area}`])],
-      st.mg === null ? "all" : st.mg, (v) => go(v === "all" ? "#map" : `#map/${v}`));
-    const ts = $("#map-tier");
-    ts.hidden = !g;
-    if (g) seg(ts, g.tiers.map((x, i) => [i, code(g, i), x]), st.mt, (v) => go(`#map/${st.mg}/${v}`));
+      st.mg === null ? "all" : st.mg, (v) => go(v === "all" ? "#map" : mapHash(v, st.mm, st.mt)));
+    const ms = $("#map-mode"), ts = $("#map-tier");
+    ms.hidden = ts.hidden = !g;
+    if (g) {
+      seg(ms, [["solo", "Соло"], ["party", "Паті"]], st.mm, (v) => go(mapHash(st.mg, v, st.mt, st.sel)));
+      seg(ts, g.tiers.map((x, i) => [i, code(g, i), x]), st.mt, (v) => go(mapHash(st.mg, st.mm, v)));
+    }
 
     const layer = $("#map-layer");
     if (st.mg !== lastFit) { lastFit = st.mg; fitView(true); }
@@ -233,11 +259,11 @@
 
     const pins = $("#map-pins");
     put(pins);
-    const pinKey = `${st.mg}/${st.mt}`, still = pinKey === lastPins;  // лише вибір боса — без анімації появи
+    const pinKey = `${st.mg}/${st.mm}/${st.mt}`, still = pinKey === lastPins;  // лише вибір боса — без анімації появи
     lastPins = pinKey;
     const shown = [];
     if (showBosses) for (const b of g.bosses) {
-      const mid = (b.party || [])[st.mt];
+      const mid = mapRecs(b)[st.mt];
       if (mid === null || mid === undefined) continue;
       const pts = [];
       for (const p of D.monsters[mid].pos) if (!pts.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 6)) pts.push(p);
@@ -245,14 +271,14 @@
       pts.forEach((p, i) => add(pins, h("div", {
         class: "pin" + (st.sel === b.key ? " sel" : "") + (still ? " still" : ""), title: b.name,
         style: `left:${p[0] / 10.24}%;top:${p[1] / 10.24}%;animation-delay:${shown.length * 40}ms`,
-        onclick: () => go(`#map/${st.mg}/${st.mt}/${b.key}`),
+        onclick: () => go(mapHash(st.mg, st.mm, st.mt, b.key)),
       }, i === 0 ? h("span", {}, b.name) : null)));
     }
 
     // вибраний бос поза видимою частиною мапи — плавно центруємо на ньому
     const selB = shown.find((x) => x.key === st.sel);
     if (selB) {
-      const p = D.monsters[selB.party[st.mt]].pos[0], S = viewSize();
+      const p = D.monsters[mapRecs(selB)[st.mt]].pos[0], S = viewSize();
       if (p) {
         const sx = VIEW.x + (VIEW.k * p[0] / 1024) * S, sy = VIEW.y + (VIEW.k * p[1] / 1024) * S;
         if (sx < S * 0.12 || sx > S * 0.88 || sy < S * 0.12 || sy > S * 0.88) {
@@ -264,32 +290,34 @@
     const panel = $("#map-panel");
     if (!g) {
       put(panel, h("h3", {}, "Храм сутінок"), h("p", {}, "Три галереї — три частини карти. Обери галерею зверху — мапа наблизиться до неї."),
-        D.galleries.map((x, i) => h("div", { class: "drop", onclick: () => go(`#map/${i}`) },
+        D.galleries.map((x, i) => h("div", { class: "drop", onclick: () => go(mapHash(i, st.mm, null)) },
           h("span", { class: "nm" }, h("b", {}, x.name), ` «${x.title}»`, h("div", { class: "arch" }, x.area)))));
       return;
     }
     if (!showBosses) {
       put(panel, h("h3", {}, `${g.name} «${g.title}»`), h("div", { class: "sub" }, g.area),
-        h("p", {}, "Обери рівень (" + g.tiers.map((_, i) => code(g, i)).join(", ") + ") — з'являться боси."),
-        h("p", { class: "muted small" }, "На мапі — повний склад босів (паті, високий режим)."));
+        h("p", {}, "Обери режим і рівень (" + g.tiers.map((_, i) => code(g, i)).join(", ") + ") — з'являться боси."),
+        h("p", { class: "muted small" }, "У паті показано повний склад босів (високий режим)."));
       return;
     }
-    const b = shown.find((x) => x.key === st.sel);
+    const mode = st.mm === "solo" ? "соло" : "паті";
+    const b = selB;
     if (!b) {
-      put(panel, h("h3", {}, `${code(g, st.mt)}`), h("div", { class: "sub" }, `${g.name} «${g.title}» · ${g.tiers[st.mt]}`),
-        h("p", { class: "muted" }, "Натисни на боса на мапі або в списку."),
-        shown.map((x) => h("div", {}, h("button", { class: "boss-name", onclick: () => go(`#map/${st.mg}/${st.mt}/${x.key}`) }, x.name),
-          x.solo ? null : h("span", { class: "tag" }, "лише високий"))));
+      put(panel, h("h3", {}, `${code(g, st.mt)} · ${mode}`), h("div", { class: "sub" }, `${g.name} «${g.title}» · ${g.tiers[st.mt]}`),
+        shown.length ? h("p", { class: "muted" }, "Натисни на боса на мапі або в списку.") : h("p", { class: "muted" }, "Тут босів немає."),
+        shown.map((x) => h("div", {}, h("button", { class: "boss-name", onclick: () => go(mapHash(st.mg, st.mm, st.mt, x.key)) }, x.name),
+          st.mm === "party" && !x.solo ? h("span", { class: "tag" }, "лише високий") : null)));
       return;
     }
-    const m = D.monsters[b.party[st.mt]];
-    const craft = m.d.filter((d) => d.craft), other = m.d.filter((d) => !d.craft);
-    put(panel, h("h3", {}, b.name), h("div", { class: "sub" }, `${code(g, st.mt)} · паті${b.solo ? "" : ", лише високий"}`,
+    const m = D.monsters[mapRecs(b)[st.mt]];
+    // основне — рідкісні матеріали боса; загальні (кістки, черепи…) — разом з іншим дропом
+    const main = m.d.filter((d) => d.craft && !isCommon(d.id)), other = m.d.filter((d) => !d.craft || isCommon(d.id));
+    put(panel, h("h3", {}, b.name), h("div", { class: "sub" }, `${code(g, st.mt)} · ${mode}${st.mm === "party" && !b.solo ? ", лише високий" : ""}`,
       h("span", { class: "arch" }, ` · у грі «${m.n}»`)),
       b.note ? h("div", { class: "note" }, b.note) : null,
-      h("h4", {}, "Матеріали для крафту"), craft.length ? craft.map((d) => dropRow(d.id, d.c)) : h("p", { class: "muted" }, "Немає."),
-      other.length ? [h("h4", {}, "Інший дроп"), other.map((d) => dropRow(d.id, d.c, { dim: true, onclick: () => {} }))] : null,
-      b.solo ? h("p", { class: "muted small" }, "Шанси — для паті. Соло-шанси — на вкладці «Боси й дроп».") : null);
+      dropInfo(m),
+      h("h4", {}, "Матеріали для крафту"), main.length ? dropTable(main, false) : h("p", { class: "muted" }, "Немає."),
+      other.length ? [h("h4", {}, "Інший дроп"), dropTable(other, true)] : null);
   }
 
   /* ---------- Крафт ---------- */
@@ -343,7 +371,7 @@
     }
     const sp = SPIRIT_OF[c.t];
     put(panel,
-      h("div", { class: "title-row" }, icon(c.t, "big"), h("h3", {}, item(c.t).n)),
+      h("div", { class: "title-row" }, icon(c.t, "big"), h("h3", {}, nameEl(c.t))),
       h("div", { class: "sub" }, `Крафт: ${k.skill}, рівень ${c.lv}`),
       statsBlock(c.t),
       sp ? h("div", { class: "sub" }, "Розбирається на: ", h("a", { onclick: () => go("#items/" + sp) }, item(sp).n)) : null,
@@ -357,7 +385,7 @@
   const dropsAt = (b, t) => {
     const ids = [];
     for (const mid of [(b.party || [])[t], (b.solo || [])[t]]) if (mid !== null && mid !== undefined)
-      for (const d of D.monsters[mid].d) if (d.craft && !ids.includes(d.id)) ids.push(d.id);
+      for (const d of D.monsters[mid].d) if (d.craft && !isCommon(d.id) && !ids.includes(d.id)) ids.push(d.id);
     return ids;
   };
   const available = (b, t) => [(b.party || [])[t], (b.solo || [])[t]].some((x) => x !== null && x !== undefined);
@@ -369,13 +397,13 @@
     const chip = (id) => h("div", {
       class: "chip" + (st.item === id ? " on" : "") + (q ? (item(id).n.toLowerCase().includes(q) ? " hit" : " miss") : ""),
       title: item(id).n, onclick: () => go("#items/" + id),
-    }, icon(id), h("span", {}, item(id).n));
+    }, icon(id), nameEl(id));
     const t = $("#item-table");
     put(t, h("tr", {}, h("th", {}, "Бос"), h("th", {}, "Режим"),
       g.tiers.map((x, i) => h("th", {}, code(g, i), h("div", { class: "arch" }, x)))));
     for (const b of g.bosses) add(t, h("tr", {},
       h("td", { class: "boss" }, h("button", { class: "boss-name", title: "Показати на мапі",
-        onclick: () => go(`#map/${st.ig}/${g.tiers.findIndex((_, i) => (b.party || [])[i] != null)}/${b.key}`) }, b.name),
+        onclick: () => go(`#map/${st.ig}/party/${g.tiers.findIndex((_, i) => (b.party || [])[i] != null)}/${b.key}`) }, b.name),
         b.note ? h("div", { class: "small muted" }, b.note) : null),
       h("td", { class: "mode" }, b.solo ? "Соло / Паті" : "Паті", h("div", {}, b.solo ? "Середній / Високий" : "Високий")),
       g.tiers.map((_, i) => {
@@ -400,7 +428,7 @@
     const s = SRC[id] || [];
     put(panel,
       h("button", { class: "close", title: "Закрити", onclick: () => go("#items") }, "×"),
-      h("div", { class: "title-row" }, icon(id, "big"), h("h3", {}, item(id).n)),
+      h("div", { class: "title-row" }, icon(id, "big"), h("h3", {}, nameEl(id))),
       h("h4", {}, "Де взяти"),
       id === POLY ? h("p", {}, NOTES.poly)
         : isSpirit(id) ? [h("p", {}, NOTES.spirit), (D.spirit_from[id] || []).length
@@ -426,7 +454,9 @@
     if (name === "bosses") {
       st.bg = n(a[0], st.bg); st.bm = MODES[a[1]] ? a[1] : st.bm; renderBosses();
     } else if (name === "map") {
-      st.mg = n(a[0], null); st.mt = st.mg === null ? null : n(a[1], null); st.sel = a[2] || null; renderMap();
+      st.mg = n(a[0], null);
+      st.mm = a[1] === "solo" || a[1] === "party" ? a[1] : st.mm === "solo" ? "solo" : "party";
+      st.mt = st.mg === null ? null : n(a[2], null); st.sel = a[3] || null; renderMap();
     } else if (name === "craft") {
       st.ck = n(a[0], st.ck); st.ct = n(a[1], 0); st.cs = a[2] === undefined ? null : +a[2]; renderCraft();
     } else if (name === "items") {

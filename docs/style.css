@@ -232,3 +232,17 @@ table.mats { min-width: 760px; }
 }
 .map-ctrl button:hover { border-color: var(--gold); }
 .pin.still { animation: none; }
+
+.iname { font-weight: 500; }
+.dropinfo { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 14px; }
+.dropinfo .small { margin-top: 4px; }
+table.dtab { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dtab th { text-align: right; color: var(--muted); font-weight: 400; font-size: 12px; padding: 2px 4px; }
+.dtab th:first-child { text-align: left; }
+.dtab td { padding: 3px 4px; border-top: 1px solid var(--line); }
+.dtab tr:not(.dim) td { cursor: pointer; }
+.dtab tr:not(.dim):hover td { background: var(--bg2); }
+.dtab tr.dim { opacity: .7; }
+.dtab .tn { display: flex; align-items: center; gap: 6px; }
+.dtab td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+.dtab td.num.ch { color: var(--good); } .dtab td.num.ch.low { color: var(--gold); } .dtab td.num.ch.rare { color: #e07b6a; }
