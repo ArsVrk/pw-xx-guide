@@ -223,7 +223,11 @@
   }
 
   // точки боса: ручне місце з data/bosses.json (place3d.pos) або точки появи з npcgen
-  const bossPos = (b, mid) => (b.place3d && b.place3d.pos ? [b.place3d.pos] : D.monsters[mid].pos);
+  const bossPos = (b, mid, t = st.mt) => {
+    const pl = b.place3d || {};
+    const p = (pl.posTier && pl.posTier[t]) || pl.pos;
+    return p ? [p] : D.monsters[mid].pos;
+  };
   // соло — лише соло-боси; паті — повний склад (високий режим)
   const mapRecs = (b) => (st.mm === "solo" ? b.solo : b.party) || [];
   const mapHash = (gi, mode, t, key) => `#map/${gi}/${mode}` + (t === null || t === undefined ? "" : `/${t}`) + (key ? `/${key}` : "");
