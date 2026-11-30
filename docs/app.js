@@ -222,6 +222,8 @@
     window.addEventListener("resize", () => fitView(false));
   }
 
+  // точки боса: ручне місце з data/bosses.json (place3d.pos) або точки появи з npcgen
+  const bossPos = (b, mid) => (b.place3d && b.place3d.pos ? [b.place3d.pos] : D.monsters[mid].pos);
   // соло — лише соло-боси; паті — повний склад (високий режим)
   const mapRecs = (b) => (st.mm === "solo" ? b.solo : b.party) || [];
   const mapHash = (gi, mode, t, key) => `#map/${gi}/${mode}` + (t === null || t === undefined ? "" : `/${t}`) + (key ? `/${key}` : "");
@@ -277,7 +279,7 @@
       const mid = mapRecs(b)[st.mt];
       if (mid === null || mid === undefined) continue;
       const pts = [];
-      for (const p of D.monsters[mid].pos) if (!pts.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 6)) pts.push(p);
+      for (const p of bossPos(b, mid)) if (!pts.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 6)) pts.push(p);
       shown.push(b);
       pts.forEach((p, i) => add(pins, h("div", {
         class: "pin" + (st.sel === b.key ? " sel" : "") + (still ? " still" : ""), title: b.name,
@@ -289,7 +291,7 @@
     // вибраний бос поза видимою частиною мапи — плавно центруємо на ньому
     const selB = shown.find((x) => x.key === st.sel);
     if (selB) {
-      const p = D.monsters[mapRecs(selB)[st.mt]].pos[0], S = viewSize();
+      const p = bossPos(selB, mapRecs(selB)[st.mt])[0], S = viewSize();
       if (p) {
         const sx = VIEW.x + (VIEW.k * p[0] / 1024) * S, sy = VIEW.y + (VIEW.k * p[1] / 1024) * S;
         if (sx < S * 0.12 || sx > S * 0.88 || sy < S * 0.12 || sy > S * 0.88) {
