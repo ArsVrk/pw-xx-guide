@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="uk">
 <head>
 <meta charset="utf-8">
@@ -34,7 +34,8 @@
   <div class="seg" id="gal"></div>
   <div class="seg" id="mode"></div>
   <div class="seg" id="tier"></div>
-  <label>Стіни до <input type="range" id="cut" min="1" max="60" step="0.5" value="8"> <span id="cutv"></span></label>
+  <label>Стіни до <input type="range" id="cut" min="1" max="80" step="0.5" value="30"> <span id="cutv"></span></label>
+  <label><input type="checkbox" id="roofs"> Стелі й дахи</label>
   <label><input type="checkbox" id="bosses" checked> Боси</label>
   <button class="btn" id="reset">Скинути вигляд</button>
 </div>
@@ -56,7 +57,7 @@ import { MapControls } from "three/addons/controls/MapControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
 const D = window.DATA;
-const MODEL_V = 6;   // версія файлів моделей (кеш браузера)
+const MODEL_V = 8;   // версія файлів моделей (кеш браузера)
 const $ = (s) => document.querySelector(s);
 
 // стан: галерея (0…2), режим, рівень — з адреси #g/mode/tier, як на мапі
@@ -69,7 +70,8 @@ const st = { g: 0, mode: "party", t: 2 };
 }
 
 const view = $("#view");
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// логарифмічний буфер глибини — менше «мерехтіння» поверхонь, що лежать майже впритул (вікна на стінах)
+const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 view.append(renderer.domElement);
 const labels = new CSS2DRenderer();
@@ -78,7 +80,7 @@ view.append(labels.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x15120e);
-const camera = new THREE.PerspectiveCamera(45, 1, 1, 6000);
+const camera = new THREE.PerspectiveCamera(45, 1, 2, 4000);
 // як на мапі: ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора
 const controls = new MapControls(camera, renderer.domElement);
 Object.assign(controls, { enableDamping: true, dampingFactor: 0.12, zoomToCursor: true, screenSpacePanning: false,
@@ -91,7 +93,7 @@ function resize() {
 addEventListener("resize", resize); resize();
 
 // зріз відносно підлоги: шейдер читає висоту підлоги в кожній точці з 3d/floor.png (1 px = 1 м мапи, R·256 + G = дм)
-const uCut = { value: 8 }, uFloor = { value: null }, uOff = { value: new THREE.Vector3() };
+const uCut = { value: 30 }, uFloor = { value: null }, uOff = { value: new THREE.Vector3() };
 const cut = $("#cut"), cutv = $("#cutv");
 const setCut = () => { uCut.value = +cut.value; cutv.textContent = `${cut.value} м`; };
 cut.addEventListener("input", setCut); setCut();
@@ -105,6 +107,7 @@ new THREE.TextureLoader().load(`3d/floor.png?v=${MODEL_V}`, (t) => {
 });
 function addFloorCut(mat) {
   mat.side = THREE.DoubleSide;
+  if (mat.name.includes("血池")) mat.defines = { ...(mat.defines || {}), LAVA: 1 };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { uCut, uFloor, uOff });
     sh.vertexShader = "varying vec3 vLoc;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvLoc = position;");
@@ -114,10 +117,18 @@ function addFloorCut(mat) {
         vec4 f = texture2D(uFloor, (floor(m) + 0.5) / 1024.0);
         float fh = (f.r * 255.0 * 256.0 + f.g * 255.0) / 10.0;
         float above = vLoc.y + uOff.z - fh;
-        // горизонтальна поверхня глибоко під підлогою — лава, земля під залами; стіни (вертикальні) лишаємо
+        // горизонтальна поверхня глибоко під підлогою (лава, земля під залами) або під/поза проходами — ховаємо;
+        // стіни (вертикальні) лишаємо до висоти зрізу
         vec3 nrm = normalize(cross(dFdx(vLoc), dFdy(vLoc)));
-        bool flatDeep = abs(nrm.y) > 0.7 && above < -4.0;
-        if (f.b < 0.5 || above > uCut || flatDeep) discard;`);
+        bool horiz = abs(nrm.y) > 0.7;
+        float dist = f.b * 255.0;   // метри до прохідного місця
+      #ifdef LAVA
+        // «кривавий басейн» — одна площина на 65 м нижче Вівтаря під усією зоною; у грі її видно лише в круглій ямі
+        // Вівтаря долі (центр ≈ 519, 756 у метрах мапи — там, на рівні лави, стоїть Давній аннігілятор), тож показуємо тільки там
+        if (distance(m, vec2(519.0, 756.0)) > 50.0) discard;
+      #else
+        if (above > uCut || dist > 16.0 || (horiz && above < -4.0 && dist > 1.5)) discard;
+      #endif`);
   };
   mat.needsUpdate = true;
 }
@@ -169,6 +180,8 @@ function loadModel() {
     scene.add(model);
     box = new THREE.Box3().setFromObject(model);
     $("#load").style.display = "none";
+    // висота стін за замовчуванням: у Палаці вище — щоб було видно балкон Головного залу
+    cut.value = [14, 12, 28][st.g]; setCut();
     resetView();
     placeBosses();
   };
@@ -176,7 +189,10 @@ function loadModel() {
   new GLTFLoader().load(`3d/${key}.glb?v=${MODEL_V}`, (gltf) => {
     const m = gltf.scene;
     m.traverse((o) => {
-      if (o.isMesh) addFloorCut(o.material);
+      if (o.isMesh) {
+        addFloorCut(o.material);
+        if (o.material.name.endsWith("#top")) { o.userData.top = true; o.visible = $("#roofs").checked; }
+      }
       if (o.userData && o.userData.center) m.userData.center = o.userData.center;
     });
     cache[key] = m;
@@ -207,7 +223,11 @@ function placeBosses() {
     }
   }
 }
-$("#bosses").onchange = (e) => { bossGroup.visible = e.target.checked; };
+$("#bosses").onchange = (e) => { bossGroup.visible = e.target.checked; labels.domElement.style.display = e.target.checked ? "" : "none"; };
+// стелі й дахи (горизонтальне вище підлоги на 4+ м) — за замовчуванням сховані, щоб бачити всі поверхи одразу
+$("#roofs").onchange = (e) => {
+  for (const m of Object.values(cache)) m.traverse((o) => { if (o.userData.top) o.visible = e.target.checked; });
+};
 
 go(true);
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); labels.render(scene, camera); });
@@ -215,4 +235,5 @@ window.__3d = { scene, camera, renderer, controls, THREE, get model() { return m
 </script>
 </body>
 </html>
+
 
