@@ -217,7 +217,18 @@ function loadModel() {
 // без place3d — точка появи з npcgen і поворот 0.
 const bossModelCache = {};
 function addBossModel(file, x, y, z, yawDeg, key, scale) {
-  const put = (src) => { if (bossGroup.userData.key !== key) return; const o = src.clone(); o.position.set(x, y, z); o.scale.setScalar(scale || 1); o.rotation.y = (yawDeg || 0) * Math.PI / 180; bossGroup.add(o); };
+  // модель ставимо центром габаритів (по горизонталі) на точку і крутимо навколо нього: у деяких моделей (Змій)
+  // початок координат файлу далеко від тіла — поворот навколо нього заносив модель у стіну
+  const put = (src) => {
+    if (bossGroup.userData.key !== key) return;
+    const inner = src.clone();
+    const c = new THREE.Box3().setFromObject(inner).getCenter(new THREE.Vector3());
+    inner.position.set(-c.x, 0, -c.z);
+    const o = new THREE.Group();
+    o.add(inner);
+    o.position.set(x, y, z); o.scale.setScalar(scale || 1); o.rotation.y = (yawDeg || 0) * Math.PI / 180;
+    bossGroup.add(o);
+  };
   const c = bossModelCache[file];
   if (c instanceof THREE.Object3D) return put(c);
   if (c) { c.push(put); return; }
