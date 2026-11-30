@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="uk">
 <head>
 <meta charset="utf-8">
@@ -43,7 +43,7 @@
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=16"></script>
+<script src="data.js?v=17"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -57,7 +57,7 @@ import { MapControls } from "three/addons/controls/MapControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
 const D = window.DATA;
-const MODEL_V = 10;   // версія файлів моделей (кеш браузера)
+const MODEL_V = 11;   // версія файлів моделей (кеш браузера)
 const $ = (s) => document.querySelector(s);
 
 // стан: галерея (0…2), режим, рівень — з адреси #g/mode/tier, як на мапі
@@ -85,6 +85,18 @@ const camera = new THREE.PerspectiveCamera(45, 1, 2, 4000);
 const controls = new MapControls(camera, renderer.domElement);
 Object.assign(controls, { enableDamping: true, dampingFactor: 0.12, zoomToCursor: true, screenSpacePanning: false,
   minDistance: 15, maxDistance: 1600, maxPolarAngle: Math.PI * 0.47 });
+
+const centerRay = new THREE.Raycaster();
+function pivotToView() {
+  if (!model) return;
+  centerRay.setFromCamera(new THREE.Vector2(0, 0), camera);
+  const hit = centerRay.intersectObject(model, true).find((h) => h.object.visible);
+  if (hit) controls.target.copy(hit.point);
+}
+renderer.domElement.addEventListener("pointerdown", (e) => {
+  if (e.button === 2 || e.pointerType === "touch") pivotToView();
+});
+renderer.domElement.addEventListener("wheel", () => { if (!controls.zoomToCursor) pivotToView(); }, { passive: true });
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
@@ -228,8 +240,8 @@ function placeBosses() {
     const mid = ((st.mode === "solo" ? b.solo : b.party) || [])[st.t];
     if (mid === null || mid === undefined) continue;
     for (const p of (b.place3d?.pos ? [b.place3d.pos] : D.monsters[mid].pos)) {
-      const key = `${Math.round(p[0] / 6)}_${Math.round(p[1] / 6)}`;
-      if (seen.has(key)) continue; seen.add(key);
+      if ([...seen].some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 15)) continue;
+      seen.add(p);
       const i = (Math.min(1023, Math.floor(p[1])) * 1024 + Math.min(1023, Math.floor(p[0]))) * 4;
       const fh = (floorPx[i] * 256 + floorPx[i + 1]) / 10 - center[1];   // підлога в системі моделі
       const x = p[0] - 512 - center[0], z = -((512 - p[1]) - center[2]);
