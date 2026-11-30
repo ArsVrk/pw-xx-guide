@@ -26,6 +26,9 @@
     padding-left: 14px; position: relative; pointer-events: none; }
   .boss::before { content: ""; position: absolute; left: 0; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%;
     background: #e2483a; border: 2px solid #fff; box-sizing: border-box; }
+  .boss.h::before { background: #e0b45c; }
+  .boss.h.portal::before, .boss.h.exit::before { background: #3fa0ff; }
+  .boss.h small { display: block; font-weight: 400; color: #d8cdb8; font-size: 11px; }
 </style>
 </head>
 <body>
@@ -37,13 +40,14 @@
   <label>Стіни до <input type="range" id="cut" min="1" max="80" step="0.5" value="30"> <span id="cutv"></span></label>
   <label><input type="checkbox" id="roofs"> Стелі й дахи</label>
   <label><input type="checkbox" id="bosses" checked> Боси</label>
+  <label><input type="checkbox" id="hall" checked> Стартова зала</label>
   <button class="btn" id="reset">Скинути вигляд</button>
 </div>
 <div id="view"></div>
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=20"></script>
+<script src="data.js?v=21"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -216,18 +220,18 @@ function loadModel() {
 // Позиція й поворот: data/bosses.json → place3d {pos: [X, Y] у метрах мапи, yaw: градуси} (виставляється вручну);
 // без place3d — точка появи з npcgen і поворот 0.
 const bossModelCache = {};
-function addBossModel(file, x, y, z, yawDeg, key, scale) {
+function addBossModel(file, x, y, z, yawDeg, key, scale, ground, group = bossGroup) {
   // модель ставимо центром габаритів (по горизонталі) на точку і крутимо навколо нього: у деяких моделей (Змій)
   // початок координат файлу далеко від тіла — поворот навколо нього заносив модель у стіну
   const put = (src) => {
-    if (bossGroup.userData.key !== key) return;
+    if (group.userData.key !== key) return;
     const inner = src.clone();
-    const c = new THREE.Box3().setFromObject(inner).getCenter(new THREE.Vector3());
-    inner.position.set(-c.x, 0, -c.z);
+    const bb = new THREE.Box3().setFromObject(inner), c = bb.getCenter(new THREE.Vector3());
+    inner.position.set(-c.x, ground ? -bb.min.y : 0, -c.z);   // ground — поставити низом габаритів на підлогу
     const o = new THREE.Group();
     o.add(inner);
     o.position.set(x, y, z); o.scale.setScalar(scale || 1); o.rotation.y = (yawDeg || 0) * Math.PI / 180;
-    bossGroup.add(o);
+    group.add(o);
   };
   const c = bossModelCache[file];
   if (c instanceof THREE.Object3D) return put(c);
@@ -242,6 +246,7 @@ function addBossModel(file, x, y, z, yawDeg, key, scale) {
 
 // мітки босів обраної галереї / режиму / рівня; висота — точка перетину променя, найближча до підлоги
 function placeBosses() {
+  placeHall();
   for (const o of [...bossGroup.children]) { bossGroup.remove(o); o.element?.remove(); }
   if (!model || !floorPx) return;
   const g = D.galleries[st.g], ray = new THREE.Raycaster(), seen = new Set();
@@ -254,20 +259,57 @@ function placeBosses() {
     for (const p of (manual ? [manual] : D.monsters[mid].pos)) {
       if ([...seen].some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 15)) continue;
       seen.add(p);
-      const i = (Math.min(1023, Math.floor(p[1])) * 1024 + Math.min(1023, Math.floor(p[0]))) * 4;
-      const fh = (floorPx[i] * 256 + floorPx[i + 1]) / 10 - center[1];   // підлога в системі моделі
-      const x = p[0] - 512 - center[0], z = -((512 - p[1]) - center[2]);
-      ray.set(new THREE.Vector3(x, 1000, z), new THREE.Vector3(0, -1, 0));
-      let y = fh, best = 1e9;
-      for (const hh of ray.intersectObject(model, true)) { const d = Math.abs(hh.point.y - fh); if (d < best) { best = d; y = hh.point.y; } }
+      const [x, y, z] = groundAt(p[0], p[1], ray);
       if (D.monsters[mid].mdl) addBossModel(D.monsters[mid].mdl, x, y, z, b.place3d?.yaw, placeKey, D.monsters[mid].ms);
       const el = document.createElement("div"); el.className = "boss"; el.textContent = b.name;
+      if (!$("#bosses").checked) el.style.display = "none";
       const obj = new CSS2DObject(el); obj.position.set(x, y + 3, z);
       bossGroup.add(obj);
     }
   }
 }
-$("#bosses").onchange = (e) => { bossGroup.visible = e.target.checked; labels.domElement.style.display = e.target.checked ? "" : "none"; };
+// стартова зала (Павільйон вибору, у моделі Галереї 1): стовпи-активатори, котли, портали в галереї, ворота, вихід.
+// Ворота галереї зникають, коли взято її квест у стовпа: показуємо зал так, ніби взято квест Галереї 1 — її портал відкритий.
+const hallGroup = new THREE.Group();
+scene.add(hallGroup);
+function groundAt(X, Y, ray) {
+  const i = (Math.min(1023, Math.floor(Y)) * 1024 + Math.min(1023, Math.floor(X))) * 4;
+  const fh = (floorPx[i] * 256 + floorPx[i + 1]) / 10 - center[1];   // підлога в системі моделі
+  const x = X - 512 - center[0], z = -((512 - Y) - center[2]);
+  ray.set(new THREE.Vector3(x, 1000, z), new THREE.Vector3(0, -1, 0));
+  let y = fh, best = 1e9;
+  for (const hh of ray.intersectObject(model, true)) { const d = Math.abs(hh.point.y - fh); if (d < best) { best = d; y = hh.point.y; } }
+  return [x, y, z];
+}
+const openGal = 0;
+function placeHall() {
+  for (const o of [...hallGroup.children]) { hallGroup.remove(o); o.element?.remove(); }
+  const key = `hall${st.g}`; hallGroup.userData.key = key;
+  if (!model || !floorPx || st.g !== 0 || !D.hall) return;
+  const ray = new THREE.Raycaster();
+  for (const h of D.hall) {
+    if (h.k === "gate" && h.g === openGal) continue;
+    const [x, y, z] = groundAt(h.X, h.Y, ray);
+    if (h.m) addBossModel(h.m, x, y, z, h.rot, key, h.s, true, hallGroup);
+    if (h.k === "portal" || h.k === "exit") {
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(3, 40),
+        new THREE.MeshBasicMaterial({ color: 0x3fa0ff, transparent: true, opacity: h.g === openGal || h.k === "exit" ? 0.75 : 0.35,
+          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      disc.rotation.x = -Math.PI / 2; disc.position.set(x, y + 0.15, z);
+      hallGroup.add(disc);
+    }
+    if (!h.n) continue;
+    const el = document.createElement("div"); el.className = `boss h ${h.k}`;
+    if (!$("#hall").checked) el.style.display = "none";
+    el.textContent = h.k === "portal" ? `${h.n}${h.g === openGal ? " — відкритий" : " — за воротами"}` : h.n;
+    if (h.note) { const s = document.createElement("small"); s.textContent = h.note; el.append(s); }
+    const obj = new CSS2DObject(el);
+    obj.position.set(x, y + ({ pillar: 7.5, furnace: 3.5, messenger: 2.6 }[h.k] || 2), z);
+    hallGroup.add(obj);
+  }
+}
+$("#hall").onchange = (e) => { hallGroup.visible = e.target.checked; hallGroup.children.forEach((o) => { if (o.element) o.element.style.display = e.target.checked ? "" : "none"; }); };
+$("#bosses").onchange = (e) => { bossGroup.visible = e.target.checked; bossGroup.children.forEach((o) => { if (o.element) o.element.style.display = e.target.checked ? "" : "none"; }); };
 // стелі й дахи (горизонтальне вище підлоги на 4+ м) — за замовчуванням сховані, щоб бачити всі поверхи одразу
 $("#roofs").onchange = (e) => {
   for (const m of Object.values(cache)) m.traverse((o) => { if (o.userData.top) o.visible = e.target.checked; });

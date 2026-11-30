@@ -318,3 +318,12 @@ table.cmp { table-layout: fixed; }
 .btn3d { display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 9px; border: 1px solid var(--gold);
   color: var(--gold2); text-decoration: none; font-weight: 600; background: var(--bg2); }
 .btn3d:hover { background: var(--panel); }
+
+/* стартова зала: квадратні мітки — золоті (стовпи, котли), сині (портали, вихід) */
+.pin.hall { width: 10px; height: 10px; border-radius: 2px; border-width: 1.5px; background: var(--gold); box-shadow: 0 0 0 1px #0008, 0 0 6px var(--gold); }
+.pin.hall.portal, .pin.hall.exit { border-radius: 50%; background: #3fa0ff; box-shadow: 0 0 0 1px #0008, 0 0 8px #3fa0ff; }
+.pin.hall.messenger { display: none; }
+.hall-row { margin: 3px 0; font-size: 14px; }
+.hall-row a { cursor: pointer; color: var(--gold2); }
+.hall-row .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--gold); margin-right: 6px; }
+.hall-row .dot.portal, .hall-row .dot.exit { border-radius: 50%; background: #3fa0ff; }

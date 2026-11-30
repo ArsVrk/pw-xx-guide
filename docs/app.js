@@ -253,6 +253,17 @@
       h("td", {}, h("div", { class: "tn" }, icon(d.id), nameEl(d.id))), h("td", { class: "num" }, fmt(d.p)),
       h("td", { class: "num " + chCls(d.c) }, fmt(d.c)))));
 
+  // куди веде об'єкт стартової зали: стовп — галерея на мапі, котел — його крафт, піч — поліматеріал
+  const hallHash = (o) => o.k === "pillar" ? mapHash(+o.link.slice(1), st.mm, null)
+    : o.link?.startsWith("craft:") ? `#craft/${["weapons", "armor", "jewelry"].indexOf(o.link.slice(6))}/0`
+    : o.link === "mats" ? "#items/" + POLY : null;
+  const hallList = () => D.hall ? [h("h4", {}, "Стартова зала"),
+    h("p", { class: "muted small" }, "Звідси починається кожен похід: у стовпа-активатора береш квест галереї — і ворота навколо її порталу зникають."),
+    D.hall.filter((o) => o.n).map((o) => h("div", { class: "hall-row" },
+      h("span", { class: `dot ${o.k}` }),
+      hallHash(o) ? h("a", { onclick: () => go(hallHash(o)) }, o.n) : h("b", {}, o.n),
+      o.note ? h("span", { class: "muted small" }, ` — ${o.note}`) : null))] : null;
+
   function renderMap() {
     if (!labelsBuilt) { buildLabels(); setupMapControls(); }
     const g = st.mg === null ? null : D.galleries[st.mg];
@@ -292,6 +303,16 @@
       }, i === 0 ? h("span", {}, b.name) : null)));
     }
 
+    // стартова зала (Павільйон вибору) — на всій мапі й у Галереї 1: стовпи-квести, котли, портали, вихід
+    if (D.hall && (!g || st.mg === 0)) for (const o of D.hall) {
+      if (!o.n) continue;
+      add(pins, h("div", {
+        class: `pin hall ${o.k}` + (still ? " still" : ""), title: o.n + (o.note ? ` — ${o.note}` : ""),
+        style: `left:${o.X / 10.24}%;top:${o.Y / 10.24}%`,
+        onclick: () => go(hallHash(o) || location.hash),
+      }));
+    }
+
     // вибраний бос поза видимою частиною мапи — плавно центруємо на ньому
     const selB = shown.find((x) => x.key === st.sel);
     if (selB) {
@@ -308,13 +329,13 @@
     if (!g) {
       put(panel, h("h3", {}, "Храм сутінок"), h("p", {}, "Три галереї — три частини карти. Обери галерею зверху — мапа наблизиться до неї."),
         D.galleries.map((x, i) => h("div", { class: "drop", onclick: () => go(mapHash(i, st.mm, null)) },
-          h("span", { class: "nm" }, h("b", {}, x.name), ` «${x.title}»`, h("div", { class: "arch" }, x.area)))));
+          h("span", { class: "nm" }, h("b", {}, x.name), ` «${x.title}»`, h("div", { class: "arch" }, x.area)))), hallList());
       return;
     }
     if (!showBosses) {
       put(panel, h("h3", {}, `${g.name} «${g.title}»`), h("div", { class: "sub" }, g.area),
         h("p", {}, "Обери режим і рівень (" + g.tiers.map((_, i) => code(g, i)).join(", ") + ") — з'являться боси."),
-        h("p", { class: "muted small" }, "У паті показано повний склад босів (високий режим)."));
+        h("p", { class: "muted small" }, "У паті показано повний склад босів (високий режим)."), st.mg === 0 ? hallList() : null);
       return;
     }
     const mode = st.mm === "solo" ? "соло" : "паті";
