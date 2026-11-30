@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="uk">
 <head>
 <meta charset="utf-8">
@@ -43,7 +43,7 @@
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=18"></script>
+<script src="data.js?v=19"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -57,7 +57,7 @@ import { MapControls } from "three/addons/controls/MapControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
 const D = window.DATA;
-const MODEL_V = 13;   // версія файлів моделей (кеш браузера)
+const MODEL_V = 14;   // версія файлів моделей (кеш браузера)
 const $ = (s) => document.querySelector(s);
 
 // стан: галерея (0…2), режим, рівень — з адреси #g/mode/tier, як на мапі
