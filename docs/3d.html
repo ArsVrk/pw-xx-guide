@@ -30,6 +30,8 @@
   .boss.pick { pointer-events: auto; cursor: pointer; }
   .boss.pick:hover { color: #f3d58f; }
   .boss.sel { color: #f3d58f; }
+  .boss.need { color: #ffd34d; }
+  .boss.need::before { background: #ffd34d; box-shadow: 0 0 10px #ffd34d; }
   .boss.sel::before { background: #f3d58f; box-shadow: 0 0 10px #f3d58f; }
   .embed .bar { left: 8px; right: auto; top: 8px; padding: 6px 10px; gap: 6px 12px; font-size: 13px; }
   .embed .bar > a, .embed #gal, .embed #mode, .embed #tier { display: none; }
@@ -59,7 +61,7 @@
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=26"></script>
+<script src="data.js?v=27"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -300,7 +302,7 @@ function placeMobs() {
     const el = document.createElement("div"); el.className = "boss mob"; el.textContent = t.n;
     pickable(el, info); el.dataset.mob = mi;
     const s = document.createElement("small"); s.textContent = `рів. ${t.lv}`; el.append(s);
-    const obj = new CSS2DObject(el); obj.position.set(x, y + 2.6 * (t.s || 1), z);
+    const obj = new CSS2DObject(el); obj.position.set(x, y + 2.6 * (t.s || 1), z); obj.userData.mid = id;
     if (t.m) addBossModel(t.m, x, y, z, yaw, key, t.s, true, mobGroup, (hgt) => obj.position.setY(y + hgt + 0.3), info);
     mobGroup.add(obj); mobLabels.push(obj);
   });
@@ -311,7 +313,8 @@ const LOD_M = { chest: 90 };
 function mobLabelsLOD() {
   const on = $("#mobs").checked;
   for (const o of mobLabels) {
-    o.visible = on && o.getWorldPosition(_cp).distanceTo(camera.position) < 70;   // CSS2DRenderer сам ставить display за visible
+    o.visible = (on || o.element.classList.contains("need")) &&
+      (o.element.classList.contains("need") || o.getWorldPosition(_cp).distanceTo(camera.position) < 70);   // CSS2DRenderer ставить display за visible
   }
   const hon = $("#hall").checked;
   for (const o of hallGroup.children) {
@@ -325,7 +328,7 @@ $("#mobs").onchange = (e) => { mobGroup.visible = e.target.checked; mobLabelsLOD
 function placeBosses() {
   placeHall();
   placeMobs();
-  queueMicrotask(() => { syncLabels(); if (curSel) markSel(curSel); });
+  queueMicrotask(() => { syncLabels(); if (curSel) markSel(curSel); markNeed(); });
   for (const o of [...bossGroup.children]) { bossGroup.remove(o); o.element?.remove(); }
   if (!model || !floorPx) return;
   const g = D.galleries[st.g], ray = new THREE.Raycaster(), seen = new Set();
@@ -343,7 +346,7 @@ function placeBosses() {
       if (D.monsters[mid].mdl) addBossModel(D.monsters[mid].mdl, x, y, z, b.place3d?.yaw, placeKey, D.monsters[mid].ms, false, bossGroup, null, info);
       const el = document.createElement("div"); el.className = "boss" + (st.sel === b.key ? " sel" : ""); el.textContent = b.name;
       pickable(el, info); el.dataset.boss = b.key;
-      const obj = new CSS2DObject(el); obj.position.set(x, y + 3, z);
+      const obj = new CSS2DObject(el); obj.position.set(x, y + 3, z); obj.userData.mid = mid;
       bossGroup.add(obj);
     }
   }
@@ -461,9 +464,20 @@ function focusBoss(key) {
     }
   }
 }
+// моби (і боси), потрібні для відкритого квесту: підпис жовтий і видно з будь-якої відстані
+let needIds = new Set();
+function markNeed() {
+  for (const g of [mobGroup, bossGroup]) for (const o of g.children) {
+    if (!o.isCSS2DObject) continue;
+    const id = o.userData.mid;
+    o.element.classList.toggle("need", id !== undefined && needIds.has(id));
+  }
+}
 window.addEventListener("message", (e) => {
   if (e.origin !== location.origin || !e.data || !("xx3dSel" in e.data)) return;
+  needIds = new Set(e.data.need || []);
   markSel(e.data.xx3dSel);
+  markNeed();
 });
 window.addEventListener("hashchange", () => {
   const g0 = st.g, sel0 = st.sel;

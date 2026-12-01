@@ -282,6 +282,12 @@
     const g = D.galleries[mg];
     return [h("h3", {}, t.n), h("div", { class: "sub" }, g ? `${code(g, mt)} · ${mm === "solo" ? "соло" : "паті"} · рівень моба ${t.lv}` : `рівень ${t.lv}`),
       h("p", {}, mg === -1 ? "Блукає завжди, незалежно від режиму й рівня." : `Звичайний моб. На цьому рівні таких: ${same}.`),
+      t.d && t.d.length ? [dropInfo(t),
+        (() => { const main = t.d.filter((d) => d.craft && !isCommon(d.id)), other = t.d.filter((d) => !d.craft || isCommon(d.id));
+          return [main.length ? [h("h4", {}, "Матеріали для крафту"), dropTable(main, false)] : null,
+            other.length ? [h("h4", {}, main.length ? "Інший дроп" : "Дроп"), dropTable(other, !main.length ? false : true)] : null]; })()]
+        : h("p", { class: "muted" }, "Дропу немає."),
+      questList(questsWithMob(new Set(D.mobs.l.filter((r) => D.mobs.t[r[0]].n === t.n).map((r) => r[0]))), "Потрібен у квестах"),
       back()];
   }
   // ---- квести (data/quests.json ← tasks.data сервера) ----
@@ -350,12 +356,18 @@
       h("p", { class: "muted small" }, "Тексти — з файлів сервера, як є (частина діалогів не перекладена). Назви квестів у грі обрізані."),
       back()];
   }
+  // квести, які видає або приймає NPC (з підквестами), і квести, де треба вбити когось із мобів
+  const qHas = (o, f) => f(o) || (o.sub || []).some((x) => qHas(x, f));
+  const questsOfNpc = (id) => Object.keys(Q.q).filter((k) => qHas(Q.q[k], (o) => o.giver === id || o.to === id)).map(Number);
+  const questsWithMob = (ids) => Object.keys(Q.q).filter((k) => qHas(Q.q[k], (o) => (o.kill || []).some((x) => ids.has(x.mob)))).map(Number);
   const questList = (ids, title) => ids && ids.length ? [h("h4", {}, title),
     ids.map((id) => h("div", { class: "q-row" }, h("a", { onclick: () => pickObj("quest", id) }, qName(Q.q[id])),
       Q.q[id].giver ? h("span", { class: "muted small" }, ` — ${Q.npc[Q.q[id].giver] || ""}`) : null))] : null;
 
   function objPanel(o) {
+    const qs = o.id ? questsOfNpc(o.id) : [];
     return [h("h3", {}, o.n || (o.k === "gate" ? "Ворота" : "")), o.note ? h("p", {}, o.note) : null,
+      questList(qs, "Квести"),
       o.k === "chest" && o.item ? [h("p", {}, "Дає матеріал (один):"), dropRow(o.item, null, { tag: o.num, onclick: () => go("#items/" + o.item) }),
         h("p", { class: "muted small" }, (o.zone ? `Місце випадкове — будь-де в зоні ~${o.zone}×${o.zone} м навколо позначки. ` : "") +
           "На кожному рівні — свій матеріал і своя кількість скринь.")] : null,
@@ -492,7 +504,7 @@
       }
     }
     const panel = $("#map-panel");
-    if (frame3d) frame3d.contentWindow.postMessage({ xx3dSel: selObj ? { k: selObj.k, i: selObj.i } : null }, location.origin);
+    if (frame3d) frame3d.contentWindow.postMessage({ xx3dSel: selObj ? { k: selObj.k, i: selObj.i } : null, need: [...need] }, location.origin);
     if (selObj) {
       put(panel, selObj.k === "mob" ? mobPanel(selObj.i) : selObj.k === "quest" ? questPanel(selObj.i) : objPanel(D.hall[selObj.i]));
       return;
@@ -532,7 +544,9 @@
       b.note ? h("div", { class: "note" }, b.note) : null,
       dropInfo(m),
       h("h4", {}, "Матеріали для крафту"), main.length ? dropTable(main, false) : h("p", { class: "muted" }, "Немає."),
-      other.length ? [h("h4", {}, "Інший дроп"), dropTable(other, true)] : null);
+      other.length ? [h("h4", {}, "Інший дроп"), dropTable(other, true)] : null,
+      questList(questsWithMob(new Set(mapRecs(b))), "Потрібен у квестах"),
+      h("p", {}, h("a", { onclick: () => go(mapHash(st.mg, st.mm, st.mt)) }, "← назад")));
   }
 
   /* ---------- Крафт ---------- */
