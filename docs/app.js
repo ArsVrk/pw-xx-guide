@@ -475,9 +475,14 @@
     if (x.k === "aggro") return h("li", {}, "Скидає агро — б'є того, хто ближче / першим");
     return null;
   }
+  // механіка — за кнопкою (за замовчуванням згорнута); точки на мапі — лише коли розгорнута
+  let mechOpen = false;
   function mechBlock(m) {
     if (!m.mech || !m.mech.length) return null;
-    return [h("h4", {}, "Механіка"), m.mech.map((e) => {
+    const btn = h("button", { class: "btn mech-btn" + (mechOpen ? " on" : ""), onclick: () => { mechOpen = !mechOpen; renderMap(); } },
+      mechOpen ? "▾ Механіка боса" : "▸ Механіка боса");
+    if (!mechOpen) return btn;
+    return [btn, m.mech.map((e) => {
       const acts = e.a.map(mechAct).filter(Boolean);
       return acts.length ? h("div", { class: "mech-ev" }, h("div", { class: "mech-w" }, e.w), h("ul", { class: "q-need" }, acts)) : null;
     }), h("p", { class: "muted small" }, "З AI-поведінки сервера (aipolicy): умови, таймери, вміння, виклик мобів і пасток.")];
@@ -616,7 +621,7 @@
 
     // механіка вибраного боса: де з'являються пастки й викликані моби
     const selBoss = shown.find((x) => x.key === st.sel);
-    const mpts = selBoss && !selObj ? mechPts(D.monsters[mapRecs(selBoss)[st.mt]]) : [];
+    const mpts = selBoss && !selObj && mechOpen ? mechPts(D.monsters[mapRecs(selBoss)[st.mt]]) : [];
     for (const [X, Y, , k, w] of mpts) add(pins, h("div", { class: `mechpt ${k}`, title: `${k === "trap" ? "Пастка" : "Викликаний моб"} — ${w}`,
       style: `left:${X / 10.24}%;top:${Y / 10.24}%` }));
 

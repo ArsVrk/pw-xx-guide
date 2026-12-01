@@ -381,3 +381,5 @@ a.backmap { cursor: pointer; color: var(--gold2); font-weight: 600; }
 .mechpt { position: absolute; width: 9px; height: 9px; transform: translate(-50%, -50%) rotate(45deg) scale(calc(1 / var(--k))); border: 1px solid #000a; pointer-events: auto; }
 .mechpt.trap { background: #2ee66b; box-shadow: 0 0 8px #2ee66b; }
 .mechpt.mob { background: #c58cff; box-shadow: 0 0 8px #c58cff; }
+.mech-btn { display: block; margin: 8px 0; font: inherit; font-size: 14px; background: var(--bg2); color: var(--gold2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+.mech-btn.on { border-color: var(--gold); }
