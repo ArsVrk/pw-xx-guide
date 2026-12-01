@@ -322,8 +322,17 @@ table.cmp { table-layout: fixed; }
 /* стартова зала: квадратні мітки — золоті (стовпи, котли), сині (портали, вихід) */
 .pin.hall { width: 10px; height: 10px; border-radius: 2px; border-width: 1.5px; background: var(--gold); box-shadow: 0 0 0 1px #0008, 0 0 6px var(--gold); }
 .pin.hall.portal, .pin.hall.exit { border-radius: 50%; background: #3fa0ff; box-shadow: 0 0 0 1px #0008, 0 0 8px #3fa0ff; }
-.pin.hall.messenger { display: none; }
 .hall-row { margin: 3px 0; font-size: 14px; }
 .hall-row a { cursor: pointer; color: var(--gold2); }
 .hall-row .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--gold); margin-right: 6px; }
 .hall-row .dot.portal, .hall-row .dot.exit { border-radius: 50%; background: #3fa0ff; }
+.pin.hall.step, .pin.hall.quest, .pin.hall.statue, .pin.hall.story { border-radius: 50%; }
+.pin.hall.quest { background: #3fe08f; box-shadow: 0 0 0 1px #0008, 0 0 6px #3fe08f; }
+.pin.hall.statue { background: #b9b0a0; box-shadow: 0 0 0 1px #0008; }
+.pin.hall.story { background: #c58cff; box-shadow: 0 0 0 1px #0008, 0 0 6px #c58cff; }
+.pin.hall.sel { background: #fff; box-shadow: 0 0 0 2px #0008, 0 0 12px #fff; z-index: 3; }
+.pin.hall.dest { width: 14px; height: 14px; border-radius: 50%; background: none; border: 2px dashed #3fa0ff; pointer-events: none; }
+.gbar { position: absolute; height: calc(3px / var(--k)); background: #c98d4a; border: calc(0.5px / var(--k)) solid #000a; box-sizing: border-box; }
+svg.obj-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+svg.obj-lines line { stroke: #3fa0ff; stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.hall-row .dot.quest { border-radius: 50%; background: #3fe08f; }

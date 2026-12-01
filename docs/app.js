@@ -259,12 +259,32 @@
     : o.link === "mats" ? "#items/" + POLY : null;
   const hallList = () => D.hall ? [h("h4", {}, "Стартова зала"),
     h("p", { class: "muted small" }, "Звідси починається кожен похід: у стовпа-активатора береш квест галереї — і ворота навколо її порталу зникають."),
-    D.hall.filter((o) => o.n).map((o) => h("div", { class: "hall-row" },
+    D.hall.filter((o) => o.n && o.X < 70 && o.Y < 100).map((o) => h("div", { class: "hall-row" },
       h("span", { class: `dot ${o.k}` }),
       hallHash(o) ? h("a", { onclick: () => go(hallHash(o)) }, o.n) : h("b", {}, o.n),
       o.note ? h("span", { class: "muted small" }, ` — ${o.note}`) : null))] : null;
 
+  // чи є об'єкт у вибраному стані: g — галерея (null — уся мапа), mode, t — рівень (null — не вибрано: показати все)
+  function objShown(o, g, mode, t) {
+    if (g === null || t === null || t === undefined) return true;
+    if (o.open !== undefined) return o.open !== g;              // вхідні ворота галереї відчинені, коли вона йде
+    const c = o.c;
+    if (!c) return true;
+    if (c.g !== g) return o.k === "step" || (!c.mode && !c.t);   // інша галерея: лише безумовне (і стовпи вибору — усі)
+    return (!c.mode || c.mode === mode) && (!c.t || c.t.includes(t));
+  }
+  let selObj = null;   // вибраний об'єкт на мапі {i, hash}; скидається, щойно змінилась адреса
+  function objPanel(o) {
+    return [h("h3", {}, o.n), o.note ? h("p", {}, o.note) : null,
+      o.to ? h("p", { class: "muted small" }, "Лінія на мапі показує, куди переносить телепорт.") : null,
+      o.c && o.c.mode ? h("p", { class: "muted small" }, `Лише в режимі «${o.c.mode === "solo" ? "соло" : "паті"}»` +
+        (o.c.t ? `, рівень ${o.c.t.map((x) => `${o.c.g + 1}-${x + 1}`).join(", ")}` : "") + ".") : null,
+      hallHash(o) ? h("p", {}, h("a", { onclick: () => go(hallHash(o)) }, o.k === "pillar" ? "Відкрити галерею на мапі" : "Відкрити крафт")) : null,
+      h("p", {}, h("a", { onclick: () => { selObj = null; renderMap(); } }, "← назад"))];
+  }
+
   function renderMap() {
+    if (selObj && selObj.hash !== location.hash) selObj = null;
     if (!labelsBuilt) { buildLabels(); setupMapControls(); }
     const g = st.mg === null ? null : D.galleries[st.mg];
     seg($("#map-gal"), [["all", "Уся мапа"], ...D.galleries.map((x, i) => [i, x.name, `«${x.title}» — ${x.area}`])],
@@ -303,14 +323,32 @@
       }, i === 0 ? h("span", {}, b.name) : null)));
     }
 
-    // стартова зала (Павільйон вибору) — на всій мапі й у Галереї 1: стовпи-квести, котли, портали, вихід
-    if (D.hall && (!g || st.mg === 0)) for (const o of D.hall) {
-      if (!o.n) continue;
-      add(pins, h("div", {
-        class: `pin hall ${o.k}` + (still ? " still" : ""), title: o.n + (o.note ? ` — ${o.note}` : ""),
-        style: `left:${o.X / 10.24}%;top:${o.Y / 10.24}%`,
-        onclick: () => go(hallHash(o) || location.hash),
-      }));
+    // об'єкти данжу (data/hall.json): NPC, ворота (риски), телепорти; з вибраним рівнем — лише ті, що є в цьому стані
+    if (D.hall) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 1024 1024"); svg.setAttribute("preserveAspectRatio", "none"); svg.setAttribute("class", "obj-lines");
+      add(pins, svg);
+      D.hall.forEach((o, i) => {
+        if (!objShown(o, st.mg, st.mm, st.mt)) return;
+        const pos = `left:${o.X / 10.24}%;top:${o.Y / 10.24}%`;
+        if (o.k === "gate") {
+          add(pins, h("div", { class: "gbar", title: "Ворота" + (o.note ? ` — ${o.note}` : ""),
+            style: `${pos};width:${14.1 / 10.24}%;transform:translate(-50%,-50%) rotate(${-(o.rot || 0)}deg)` }));
+          return;
+        }
+        if (o.k === "messenger") return;
+        const sel = selObj && selObj.i === i;
+        add(pins, h("div", {
+          class: `pin hall ${o.k}` + (sel ? " sel" : "") + (still ? " still" : ""), title: o.n + (o.note ? ` — ${o.note}` : ""),
+          style: pos, onclick: () => { selObj = { i, hash: location.hash }; renderMap(); },
+        }));
+        if (sel && o.to) {
+          const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
+          Object.entries({ x1: o.X, y1: o.Y, x2: o.to[0], y2: o.to[1] }).forEach(([k, v]) => ln.setAttribute(k, v));
+          svg.append(ln);
+          add(pins, h("div", { class: "pin hall dest", title: "Куди веде телепорт", style: `left:${o.to[0] / 10.24}%;top:${o.to[1] / 10.24}%` }));
+        }
+      });
     }
 
     // вибраний бос поза видимою частиною мапи — плавно центруємо на ньому
@@ -326,6 +364,7 @@
       }
     }
     const panel = $("#map-panel");
+    if (selObj) { put(panel, objPanel(D.hall[selObj.i])); return; }
     if (!g) {
       put(panel, h("h3", {}, "Храм сутінок"), h("p", {}, "Три галереї — три частини карти. Обери галерею зверху — мапа наблизиться до неї."),
         D.galleries.map((x, i) => h("div", { class: "drop", onclick: () => go(mapHash(i, st.mm, null)) },
