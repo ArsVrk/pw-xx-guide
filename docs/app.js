@@ -288,13 +288,29 @@
     return (!c.mode || c.mode === mode) && (!c.t || c.t.includes(t));
   }
   let selObj = null;   // вибраний об'єкт на мапі {k: "obj" | "mob", i, hash}; скидається, щойно змінилась адреса
-  const pickObj = (k, i) => { selObj = { k, i, hash: location.hash }; renderMap(); };
-  const back = () => h("p", {}, h("a", { onclick: () => { selObj = null; renderMap(); } }, "← назад"));
+  // історія карток у панелі: перехід із картки на картку (квест → моб → предмет…) запам'ятовує, звідки прийшли;
+  // клік по мапі (точка, модель у 3D) починає історію заново
+  let hist = [];
+  const here = () => ({ sel: selObj, hash: location.hash });
+  const pickObj = (k, i) => { hist = []; selObj = { k, i, hash: location.hash }; renderMap(); };
+  const nav = (k, i) => { hist.push(here()); selObj = { k, i, hash: location.hash }; renderMap(); };
+  const navBoss = (key) => { hist.push(here()); selObj = null; go(mapHash(st.mg, st.mm, st.mt, key)); };
+  function goBack() {
+    const e = hist.pop();
+    if (e) {
+      selObj = e.sel ? { ...e.sel, hash: e.hash } : null;
+      if (location.hash !== e.hash) go(e.hash); else renderMap();
+      return;
+    }
+    selObj = null;
+    if (st.sel) go(mapHash(st.mg, st.mm, st.mt)); else renderMap();
+  }
+  const back = () => h("p", { class: "backtop" }, h("a", { onclick: goBack }, "← назад"));
   function mobPanel(i) {
     const [id, , , , , mg, mm, mt] = D.mobs.l[i], t = D.mobs.t[id];
     const same = D.mobs.l.filter((r) => D.mobs.t[r[0]].n === t.n && r[5] === mg && r[6] === mm && r[7] === mt).length;
     const g = D.galleries[mg];
-    return [h("h3", {}, t.n), h("div", { class: "sub" }, g ? `${code(g, mt)} · ${mm === "solo" ? "соло" : "паті"} · рівень моба ${t.lv}` : `рівень ${t.lv}`),
+    return [back(), h("h3", {}, t.n), h("div", { class: "sub" }, g ? `${code(g, mt)} · ${mm === "solo" ? "соло" : "паті"} · рівень моба ${t.lv}` : `рівень ${t.lv}`),
       h("p", {}, mg === -1 ? "Блукає завжди, незалежно від режиму й рівня." : `Звичайний моб. На цьому рівні таких: ${same}.`),
       t.d && t.d.length ? [dropInfo(t),
         (() => { const main = t.d.filter((d) => d.craft && !isCommon(d.id)), other = t.d.filter((d) => !d.craft || isCommon(d.id));
@@ -302,7 +318,7 @@
             other.length ? [h("h4", {}, main.length ? "Інший дроп" : "Дроп"), dropTable(other, !!main.length, false, pickItem)] : null]; })()]
         : h("p", { class: "muted" }, "Дропу немає."),
       questList(questsWithMob(new Set(D.mobs.l.filter((r) => D.mobs.t[r[0]].n === t.n).map((r) => r[0]))), "Потрібен у квестах"),
-      back()];
+    ];
   }
   // ---- квести (data/quests.json ← tasks.data сервера) ----
   const Q = D.quests || { q: {}, tier: {}, gal: {}, story: [], npc: {} };
@@ -313,13 +329,13 @@
   const bossOfMob = (mid) => { for (const g of D.galleries) for (const b of g.bosses) for (const k of ["solo", "party"]) if ((b[k] || []).includes(mid)) return b; return null; };
   function npcLink(id) {
     const nm = Q.npc[id] || `NPC ${id}`, i = D.hall ? D.hall.findIndex((o) => o.id === id) : -1;
-    return i >= 0 ? h("a", { onclick: () => pickObj("obj", i) }, nm) : h("b", {}, nm);
+    return i >= 0 ? h("a", { onclick: () => nav("obj", i) }, nm) : h("b", {}, nm);
   }
   function mobLink(k) {
     const b = bossOfMob(k.mob);
-    if (b) return h("a", { onclick: () => go(mapHash(st.mg, st.mm, st.mt, b.key)) }, k.mn);
+    if (b) return h("a", { onclick: () => navBoss(b.key) }, k.mn);
     const i = D.mobs ? D.mobs.l.findIndex((r) => r[0] === k.mob && (r[5] === st.mg && r[6] === st.mm && r[7] === st.mt)) : -1;
-    return i >= 0 ? h("a", { onclick: () => pickObj("mob", i) }, k.mn) : h("b", {}, k.mn);
+    return i >= 0 ? h("a", { onclick: () => nav("mob", i) }, k.mn) : h("b", {}, k.mn);
   }
   const itemLink = (id, nm) => D.items[id] ? h("a", { onclick: () => pickItem(id) }, nameEl(id)) : h("b", {}, nm);
   const pct = (p) => `${String(+(p * 100).toFixed(1)).replace(".", ",")}%`;
@@ -344,7 +360,7 @@
     return h("div", { class: "q-aw" }, parts.length ? h("div", {}, "Нагорода: ", parts.join(" · ")) : null,
       (a.cand || []).map((c) => h("div", {}, c.rand ? "Випадково одне з: " : "Предмети: ",
         c.items.map((it, j) => [j ? ", " : "", itemLink(it.id, it.nm), it.n > 1 ? ` ×${it.n}` : "", it.p < 1 ? ` (${pct(it.p)})` : ""]))),
-      a.next && Q.q[a.next] ? h("div", {}, "Далі: ", h("a", { onclick: () => pickObj("quest", a.next) }, qName(Q.q[a.next]))) : null);
+      a.next && Q.q[a.next] ? h("div", {}, "Далі: ", h("a", { onclick: () => nav("quest", a.next) }, qName(Q.q[a.next]))) : null);
   }
   const ORD = { seq: "Кроки — по черзі:", one: "Обрати один із варіантів:", rand: "Видається один випадковий:", all: "Усі кроки, у будь-якому порядку:" };
   function qStep(o, depth) {
@@ -361,21 +377,21 @@
   }
   function questPanel(id) {
     const o = Q.q[id];
-    return [h("h3", {}, qName(o)),
+    return [back(), h("h3", {}, qName(o)),
       h("div", { class: "sub" }, o.giver ? ["Видає: ", npcLink(o.giver)] : null, o.lv ? ` · рівень ${o.lv[0]}+` : "", o.team ? " · у групі" : ""),
       o.d ? h("p", { class: "q-d" }, o.d) : null,
       qNeeds(o), qAward(o),
       o.sub ? [h("h4", {}, ORD[o.ord] || "Кроки"), h("ol", { class: "q-steps" }, o.sub.map((x) => qStep(x, 1)))] : null,
       dialogs(o),
       h("p", { class: "muted small" }, "Тексти — з файлів сервера, як є (частина діалогів не перекладена). Назви квестів у грі обрізані."),
-      back()];
+    ];
   }
   // квести, які видає або приймає NPC (з підквестами), і квести, де треба вбити когось із мобів
   const qHas = (o, f) => f(o) || (o.sub || []).some((x) => qHas(x, f));
   const questsOfNpc = (id) => Object.keys(Q.q).filter((k) => qHas(Q.q[k], (o) => o.giver === id || o.to === id)).map(Number);
   const questsWithMob = (ids) => Object.keys(Q.q).filter((k) => qHas(Q.q[k], (o) => (o.kill || []).some((x) => ids.has(x.mob)))).map(Number);
   const questList = (ids, title) => ids && ids.length ? [h("h4", {}, title),
-    ids.map((id) => h("div", { class: "q-row" }, h("a", { onclick: () => pickObj("quest", id) }, qName(Q.q[id])),
+    ids.map((id) => h("div", { class: "q-row" }, h("a", { onclick: () => nav("quest", id) }, qName(Q.q[id])),
       Q.q[id].giver ? h("span", { class: "muted small" }, ` — ${Q.npc[Q.q[id].giver] || ""}`) : null))] : null;
 
   // хто на рівні (галерея g, режим, рівень t) дропає предмет: боси й звичайні моби, найбільший шанс за вбивство
@@ -397,8 +413,8 @@
     });
     return out.concat(Object.values(seen)).sort((a, b) => b.c - a.c);
   }
-  const srcLink = (s) => s.boss ? h("a", { onclick: () => go(mapHash(st.mg, st.mm, st.mt, s.boss.key)) }, s.boss.name)
-    : h("a", { onclick: () => pickObj("mob", s.i) }, s.mob);
+  const srcLink = (s) => s.boss ? h("a", { onclick: () => navBoss(s.boss.key) }, s.boss.name)
+    : h("a", { onclick: () => nav("mob", s.i) }, s.mob);
   const srcInline = (id) => {
     const s = tierSources(id);
     return s.length ? h("div", { class: "muted small" }, "Падає тут з: ", s.slice(0, 4).map((x, j) => [j ? ", " : "", srcLink(x), ` (${fmt(x.c)})`]),
@@ -406,7 +422,7 @@
   };
   function itemMapPanel(id) {
     const s = tierSources(id);
-    return [h("div", { class: "title-row" }, icon(id, "big"), h("h3", {}, nameEl(id))),
+    return [back(), h("div", { class: "title-row" }, icon(id, "big"), h("h3", {}, nameEl(id))),
       st.mt !== null ? h("div", { class: "sub" }, `${code(D.galleries[st.mg], st.mt)} · ${st.mm === "solo" ? "соло" : "паті"}`) : null,
       h("h4", {}, "Падає на цьому рівні"),
       s.length ? h("table", { class: "dtab" }, h("tr", {}, h("th", {}, "З кого"), h("th", {}, "за вбивство")),
@@ -416,13 +432,18 @@
       h("p", { class: "muted small" }, "Моби, з яких падає, підсвічені на мапі."),
       questList(Object.keys(Q.q).filter((k) => qHas(Q.q[k], (o) => (o.items || []).some((x) => x.id === id) || (o.kill || []).some((x) => x.item === id))).map(Number), "Потрібен у квестах"),
       h("p", {}, h("a", { onclick: () => go("#items/" + id) }, "Відкрити в «Матеріалах»")),
-      back()];
+    ];
   }
-  const pickItem = (id) => pickObj("item", id);
+  const pickItem = (id) => nav("item", id);
+  // усі моби того ж виду (за назвою) на тому ж рівні — щоб підсвітити разом
+  function sameMobs(i) {
+    const [, , , , , g, m, t] = D.mobs.l[i], n = D.mobs.t[D.mobs.l[i][0]].n;
+    return new Set(D.mobs.l.filter((r) => r[5] === g && r[6] === m && r[7] === t && D.mobs.t[r[0]].n === n).map((r) => r[0]));
+  }
 
   function objPanel(o) {
     const qs = o.id ? questsOfNpc(o.id) : [];
-    return [h("h3", {}, o.n || (o.k === "gate" ? "Ворота" : "")), o.note ? h("p", {}, o.note) : null,
+    return [back(), h("h3", {}, o.n || (o.k === "gate" ? "Ворота" : "")), o.note ? h("p", {}, o.note) : null,
       questList(qs, "Квести"),
       o.k === "chest" && o.item ? [h("p", {}, "Дає матеріал (один):"), dropRow(o.item, null, { tag: o.num, onclick: () => go("#items/" + o.item) }),
         h("p", { class: "muted small" }, (o.zone ? `Місце випадкове — будь-де в зоні ~${o.zone}×${o.zone} м навколо позначки. ` : "") +
@@ -432,7 +453,7 @@
       o.c && o.c.mode ? h("p", { class: "muted small" }, `Лише в режимі «${o.c.mode === "solo" ? "соло" : "паті"}»` +
         (o.c.t ? `, рівень ${o.c.t.map((x) => `${o.c.g + 1}-${x + 1}`).join(", ")}` : "") + ".") : null,
       hallHash(o) ? h("p", {}, h("a", { onclick: () => go(hallHash(o)) }, o.k === "pillar" ? "Відкрити галерею на мапі" : "Відкрити крафт")) : null,
-      back()];
+    ];
   }
 
   // ---- 3D у вікні мапи ----
@@ -455,7 +476,7 @@
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || !e.data || !e.data.xx3d) return;
     const p = e.data.xx3d;
-    if (p.k === "boss") go(mapHash(st.mg, st.mm, st.mt, p.key));
+    if (p.k === "boss") { hist = []; selObj = null; go(mapHash(st.mg, st.mm, st.mt, p.key)); }
     else pickObj(p.k, p.i);
   });
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -501,7 +522,7 @@
       pts.forEach((p, i) => add(pins, h("div", {
         class: "pin" + (st.sel === b.key ? " sel" : "") + (still ? " still" : ""), title: b.name,
         style: `left:${p[0] / 10.24}%;top:${p[1] / 10.24}%;animation-delay:${shown.length * 40}ms`,
-        onclick: () => go(mapHash(st.mg, st.mm, st.mt, b.key)),
+        onclick: () => { hist = []; go(mapHash(st.mg, st.mm, st.mt, b.key)); },
       }, i === 0 ? h("span", {}, b.name) : null)));
     }
 
@@ -538,7 +559,8 @@
     const mobT = $("#map-mobs");
     if (!mobT.dataset.on) { mobT.dataset.on = 1; mobT.checked = store("xx.mapMobs") !== "0"; mobT.onchange = () => { store("xx.mapMobs", mobT.checked ? "1" : "0"); renderMap(); }; }
     const need = selObj && selObj.k === "quest" && Q.q[selObj.i] ? questMobs(Q.q[selObj.i])
-      : selObj && selObj.k === "item" ? new Set(tierSources(selObj.i).flatMap((s) => s.boss ? [s.mid] : [...s.ids])) : new Set();
+      : selObj && selObj.k === "item" ? new Set(tierSources(selObj.i).flatMap((s) => s.boss ? [s.mid] : [...s.ids]))
+      : selObj && selObj.k === "mob" ? sameMobs(selObj.i) : new Set();
     if (D.mobs && showBosses && (mobT.checked || need.size)) {
       D.mobs.l.forEach(([id, X, Y, , , mg, mm, mt], i) => {
         if (!((mg === st.mg && mm === st.mm && mt === st.mt) || mg === -1)) return;
@@ -588,7 +610,7 @@
     if (!b) {
       put(panel, h("h3", {}, `${code(g, st.mt)} · ${mode}`), h("div", { class: "sub" }, `${g.name} «${g.title}» · ${g.tiers[st.mt]}`),
         shown.length ? h("p", { class: "muted" }, "Натисни на боса на мапі або в списку.") : h("p", { class: "muted" }, "Тут босів немає."),
-        shown.map((x) => h("div", {}, h("button", { class: "boss-name", onclick: () => go(mapHash(st.mg, st.mm, st.mt, x.key)) }, x.name),
+        shown.map((x) => h("div", {}, h("button", { class: "boss-name", onclick: () => navBoss(x.key) }, x.name),
           st.mm === "party" && !x.solo ? h("span", { class: "tag" }, "лише високий") : null)),
         questList(Q.tier[`${st.mg}/${st.mm}/${st.mt}`], "Квести рівня"),
         st.mm === "solo" ? h("p", { class: "muted small" }, "У соло квестових NPC немає — квести рівня є лише в паті.") : null);
@@ -597,14 +619,13 @@
     const m = D.monsters[mapRecs(b)[st.mt]];
     // основне — рідкісні матеріали боса; загальні (кістки, черепи…) — разом з іншим дропом
     const main = m.d.filter((d) => d.craft && !isCommon(d.id)), other = m.d.filter((d) => !d.craft || isCommon(d.id));
-    put(panel, h("h3", {}, b.name), h("div", { class: "sub" }, `${code(g, st.mt)} · ${mode}${st.mm === "party" && !b.solo ? ", лише високий" : ""}`,
+    put(panel, back(), h("h3", {}, b.name), h("div", { class: "sub" }, `${code(g, st.mt)} · ${mode}${st.mm === "party" && !b.solo ? ", лише високий" : ""}`,
       h("span", { class: "arch" }, ` · у грі «${m.n}»`)),
       b.note ? h("div", { class: "note" }, b.note) : null,
       dropInfo(m),
       h("h4", {}, "Матеріали для крафту"), main.length ? dropTable(main, false, false, pickItem) : h("p", { class: "muted" }, "Немає."),
       other.length ? [h("h4", {}, "Інший дроп"), dropTable(other, true, false, pickItem)] : null,
-      questList(questsWithMob(new Set(mapRecs(b))), "Потрібен у квестах"),
-      h("p", {}, h("a", { onclick: () => go(mapHash(st.mg, st.mm, st.mt)) }, "← назад")));
+      questList(questsWithMob(new Set(mapRecs(b))), "Потрібен у квестах"));
   }
 
   /* ---------- Крафт ---------- */

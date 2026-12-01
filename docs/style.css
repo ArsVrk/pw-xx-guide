@@ -373,3 +373,5 @@ button.btn3d { font: inherit; background: none; color: var(--gold2); cursor: poi
 .dtab tr.pick { cursor: pointer; }
 .dtab tr.pick:hover td { background: var(--bg2); }
 a.backmap { cursor: pointer; color: var(--gold2); font-weight: 600; }
+.backtop { margin: 0 0 6px; font-size: 13px; }
+.backtop a { cursor: pointer; color: var(--gold2); }
