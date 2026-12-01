@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="uk">
 <head>
 <meta charset="utf-8">
@@ -29,7 +29,7 @@
   .boss.h::before { background: #e0b45c; }
   .boss.h.portal::before, .boss.h.exit::before { background: #3fa0ff; }
   .boss.h.chest::before { background: #b5793a; }
-  .boss.h small { display: block; font-weight: 400; color: #d8cdb8; font-size: 11px; }
+  .boss.h small { display: block; font-weight: 400; color: #b3a891; font-size: 11px; }
 </style>
 </head>
 <body>
@@ -48,7 +48,7 @@
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=24"></script>
+<script src="data.js?v=25"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -62,7 +62,7 @@ import { MapControls } from "three/addons/controls/MapControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
 const D = window.DATA;
-const MODEL_V = 17;   // версія файлів моделей (кеш браузера)
+const MODEL_V = 19;   // версія файлів моделей (кеш браузера)
 const $ = (s) => document.querySelector(s);
 
 // стан: галерея (0…2), режим, рівень — з адреси #g/mode/tier, як на мапі
@@ -306,12 +306,6 @@ function placeHall() {
     if (miss > 30) continue;                             // не в моделі цієї галереї
     // поворот у грі — за годинниковою стрілкою, якщо дивитись згори (перевірено воротами в діагональних коридорах)
     if (h.m) addBossModel(h.m, x, y, z, -(h.rot || 0), key, h.s, true, hallGroup);
-    if (h.ex) {                                          // зона, де випадково з'являється скриня
-      const zone = new THREE.Mesh(new THREE.PlaneGeometry(h.ex[0] * 2, h.ex[1] * 2),
-        new THREE.MeshBasicMaterial({ color: 0xffb14a, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }));
-      zone.rotation.x = -Math.PI / 2; zone.position.set(x, y + 0.1, z);
-      hallGroup.add(zone);
-    }
     if (h.dome) {                                        // зелений купол пастки (у грі — ефект «传送丛林光环»)
       const dome = new THREE.Mesh(new THREE.SphereGeometry(5, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2),
         new THREE.MeshBasicMaterial({ color: 0x2ee66b, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
@@ -330,8 +324,10 @@ function placeHall() {
     const el = document.createElement("div"); el.className = `boss h ${h.k}`;
     if (!$("#hall").checked) el.style.display = "none";
     el.textContent = h.g !== undefined && h.k === "portal" ? `${h.n}${h.g === st.g ? " — відкритий" : " — за воротами"}`
-      : h.k === "chest" && h.item ? `${h.n}: ${D.items[h.item]?.n || h.item}` : h.n;
-    if (h.note && h.k !== "portal") { const s = document.createElement("small"); s.textContent = h.note; el.append(s); }
+      : h.n;
+    // під назвою дрібніше й тьмяніше: для скрині — що в ній, для решти — примітка
+    const sub = h.k === "chest" ? (h.item ? D.items[h.item]?.n || "" : h.note) : h.k !== "portal" ? h.note : "";
+    if (sub) { const s = document.createElement("small"); s.textContent = sub; el.append(s); }
     const obj = new CSS2DObject(el);
     obj.position.set(x, y + (LABEL_H[h.k] || 2.6), z);
     hallGroup.add(obj);
