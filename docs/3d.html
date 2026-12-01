@@ -28,6 +28,7 @@
     background: #e2483a; border: 2px solid #fff; box-sizing: border-box; }
   .boss.h::before { background: #e0b45c; }
   .boss.h.portal::before, .boss.h.exit::before { background: #3fa0ff; }
+  .boss.h.chest::before { background: #b5793a; }
   .boss.h small { display: block; font-weight: 400; color: #d8cdb8; font-size: 11px; }
 </style>
 </head>
@@ -40,14 +41,14 @@
   <label>Стіни до <input type="range" id="cut" min="1" max="80" step="0.5" value="30"> <span id="cutv"></span></label>
   <label><input type="checkbox" id="roofs"> Стелі й дахи</label>
   <label><input type="checkbox" id="bosses" checked> Боси</label>
-  <label><input type="checkbox" id="hall" checked> NPC, ворота, телепорти</label>
+  <label><input type="checkbox" id="hall" checked> NPC, ворота, скрині, пастки</label>
   <button class="btn" id="reset">Скинути вигляд</button>
 </div>
 <div id="view"></div>
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=22"></script>
+<script src="data.js?v=23"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -290,7 +291,7 @@ function objShown(o, g, mode, t) {
   if (c.g !== g) return o.k === "step" || (!c.mode && !c.t);
   return (!c.mode || c.mode === mode) && (!c.t || c.t.includes(t));
 }
-const LABEL_H = { pillar: 7.5, step: 7.5, statue: 7.5, furnace: 3.5 };
+const LABEL_H = { pillar: 7.5, step: 7.5, statue: 7.5, furnace: 3.5, chest: 2 };
 function placeHall() {
   for (const o of [...hallGroup.children]) { hallGroup.remove(o); o.element?.remove(); }
   const key = `hall${st.g}/${st.mode}/${st.t}`; hallGroup.userData.key = key;
@@ -300,7 +301,14 @@ function placeHall() {
     if (!objShown(h, st.g, st.mode, st.t)) continue;
     const [x, y, z, miss] = groundAt(h.X, h.Y, ray);
     if (miss > 30) continue;                             // не в моделі цієї галереї
-    if (h.m) addBossModel(h.m, x, y, z, h.rot, key, h.s, true, hallGroup);
+    // поворот у грі — за годинниковою стрілкою, якщо дивитись згори (перевірено воротами в діагональних коридорах)
+    if (h.m) addBossModel(h.m, x, y, z, -(h.rot || 0), key, h.s, true, hallGroup);
+    if (h.dome) {                                        // зелений купол пастки (у грі — ефект «传送丛林光环»)
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(5, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0x2ee66b, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
+      dome.position.set(x, y, z);
+      hallGroup.add(dome);
+    }
     if (h.k === "portal" || h.k === "exit") {
       const open = h.g === undefined || h.g === st.g;
       const disc = new THREE.Mesh(new THREE.CircleGeometry(3, 40),
@@ -309,10 +317,11 @@ function placeHall() {
       disc.rotation.x = -Math.PI / 2; disc.position.set(x, y + 0.15, z);
       hallGroup.add(disc);
     }
-    if (!h.n || h.k === "gate") continue;
+    if (!h.n || h.k === "gate" || h.k === "trap") continue;
     const el = document.createElement("div"); el.className = `boss h ${h.k}`;
     if (!$("#hall").checked) el.style.display = "none";
-    el.textContent = h.g !== undefined && h.k === "portal" ? `${h.n}${h.g === st.g ? " — відкритий" : " — за воротами"}` : h.n;
+    el.textContent = h.g !== undefined && h.k === "portal" ? `${h.n}${h.g === st.g ? " — відкритий" : " — за воротами"}`
+      : h.k === "chest" && h.item ? `Скриня: ${D.items[h.item]?.n || h.item}` : h.n;
     if (h.note && h.k !== "portal") { const s = document.createElement("small"); s.textContent = h.note; el.append(s); }
     const obj = new CSS2DObject(el);
     obj.position.set(x, y + (LABEL_H[h.k] || 2.6), z);

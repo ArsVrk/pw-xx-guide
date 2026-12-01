@@ -276,6 +276,9 @@
   let selObj = null;   // вибраний об'єкт на мапі {i, hash}; скидається, щойно змінилась адреса
   function objPanel(o) {
     return [h("h3", {}, o.n), o.note ? h("p", {}, o.note) : null,
+      o.k === "chest" && o.item ? [h("p", {}, "Дає матеріал (один):"), dropRow(o.item, null, { tag: o.num, onclick: () => go("#items/" + o.item) }),
+        h("p", { class: "muted small" }, "У грі скриня зветься «Сутінки Баосянг»; на кожному рівні — свій матеріал і своя кількість скринь.")] : null,
+      o.k === "trap" ? h("p", { class: "muted small" }, o.dome ? "Статуя із зеленим куполом; стоїть завжди. Пастки, які викликають боси під час бою, тут не показано." : "Куля-пастка; стоїть завжди.") : null,
       o.to ? h("p", { class: "muted small" }, "Лінія на мапі показує, куди переносить телепорт.") : null,
       o.c && o.c.mode ? h("p", { class: "muted small" }, `Лише в режимі «${o.c.mode === "solo" ? "соло" : "паті"}»` +
         (o.c.t ? `, рівень ${o.c.t.map((x) => `${o.c.g + 1}-${x + 1}`).join(", ")}` : "") + ".") : null,
@@ -333,13 +336,14 @@
         const pos = `left:${o.X / 10.24}%;top:${o.Y / 10.24}%`;
         if (o.k === "gate") {
           add(pins, h("div", { class: "gbar", title: "Ворота" + (o.note ? ` — ${o.note}` : ""),
-            style: `${pos};width:${14.1 / 10.24}%;transform:translate(-50%,-50%) rotate(${-(o.rot || 0)}deg)` }));
+            style: `${pos};width:${14.1 / 10.24}%;transform:translate(-50%,-50%) rotate(${o.rot || 0}deg)` }));
           return;
         }
         if (o.k === "messenger") return;
         const sel = selObj && selObj.i === i;
+        const tip = o.k === "chest" && o.item ? `${o.n}: ${item(o.item).n} (${o.num})` : o.n + (o.note ? ` — ${o.note}` : "");
         add(pins, h("div", {
-          class: `pin hall ${o.k}` + (sel ? " sel" : "") + (still ? " still" : ""), title: o.n + (o.note ? ` — ${o.note}` : ""),
+          class: `pin hall ${o.k}` + (sel ? " sel" : "") + (still ? " still" : ""), title: tip,
           style: pos, onclick: () => { selObj = { i, hash: location.hash }; renderMap(); },
         }));
         if (sel && o.to) {
