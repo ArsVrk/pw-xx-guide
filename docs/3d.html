@@ -61,7 +61,7 @@
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=28"></script>
+<script src="data.js?v=29"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -328,7 +328,7 @@ $("#mobs").onchange = (e) => { mobGroup.visible = e.target.checked; mobLabelsLOD
 function placeBosses() {
   placeHall();
   placeMobs();
-  queueMicrotask(() => { syncLabels(); if (curSel) markSel(curSel); markNeed(); });
+  queueMicrotask(() => { syncLabels(); if (curSel) markSel(curSel); markNeed(); placeMech(); });
   for (const o of [...bossGroup.children]) { bossGroup.remove(o); o.element?.remove(); }
   if (!model || !floorPx) return;
   const g = D.galleries[st.g], ray = new THREE.Raycaster(), seen = new Set();
@@ -485,8 +485,29 @@ function markNeed() {
     o.element.classList.toggle("need", id !== undefined && needIds.has(id));
   }
 }
+// механіка вибраного боса: пастки (зелені куполи) і викликані моби (фіолетові кулі) там, де з'являються
+const mechGroup = new THREE.Group();
+scene.add(mechGroup);
+let mechPts = [];
+function placeMech() {
+  for (const o of [...mechGroup.children]) mechGroup.remove(o);
+  if (!model || !floorPx) return;
+  const ray = new THREE.Raycaster();
+  for (const [X, Y, H, k] of mechPts) {
+    const [x, y, z, miss] = groundAt(X, Y, ray, H);
+    if (miss > 30) continue;
+    const m = k === "trap"
+      ? new THREE.Mesh(new THREE.SphereGeometry(4, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0x2ee66b, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }))
+      : new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 12), new THREE.MeshBasicMaterial({ color: 0xc58cff }));
+    m.position.set(x, y + (k === "trap" ? 0 : 1.2), z);
+    mechGroup.add(m);
+  }
+}
 window.addEventListener("message", (e) => {
   if (e.origin !== location.origin || !e.data || !("xx3dSel" in e.data)) return;
+  const mp = JSON.stringify(e.data.mech || []);
+  if (mp !== JSON.stringify(mechPts)) { mechPts = e.data.mech || []; placeMech(); }
   needIds = new Set(e.data.need || []);
   markSel(e.data.xx3dSel);
   markNeed();

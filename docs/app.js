@@ -459,6 +459,30 @@
     o.gl.open.length ? [h("h4", {}, "Відчиняються"), h("ul", { class: "q-need" }, o.gl.open.map(glRow))] : null,
     o.gl.close.length ? [h("h4", {}, "Зачиняються"), h("ul", { class: "q-need" }, o.gl.close.map(glRow))] : null,
     h("p", { class: "muted small" }, "З AI-поведінки монстрів сервера (aipolicy): смерть боса чи вибір у стовпа вмикає або вимикає контролер воріт.")] : null;
+  // ---- механіка боса (data/mech.json ← AI сервера): події за умовами й дії ----
+  const mechPts = (m) => (m && m.mech ? m.mech.flatMap((e) => e.a.filter((x) => x.k === "spawn")
+    .flatMap((x) => (x.pts || []).map((p) => [...p, x.traps && !x.mobs.length ? "trap" : "mob", e.w]))) : []);
+  function mechAct(x) {
+    if (x.k === "skill") return h("li", {}, "Вміння ", h("b", { title: x.d }, x.n), x.lv > 1 ? ` (рів. ${x.lv})` : "",
+      x.d ? h("div", { class: "muted small" }, x.d) : null);
+    if (x.k === "spawn" || x.k === "despawn") {
+      const what = [...x.mobs.map(([n, c]) => `${n}${c > 1 ? " ×" + c : ""}`), x.traps ? `пастки ×${x.traps}` : null].filter(Boolean).join(", ");
+      return h("li", { class: x.k === "despawn" ? "muted" : "" }, x.k === "spawn" ? "З'являються: " : "Зникають: ", h("b", {}, what),
+        x.k === "spawn" && x.pts && x.pts.length ? h("span", { class: "muted small" }, " — позначено на мапі") : null);
+    }
+    if (x.k === "gate") return h("li", { class: x.on ? "" : "muted" }, x.on ? (x.ring ? "Довкола зали з'являється кільце воріт" : x.n ? "Зачиняються ворота" : "Зачиняються двері зали — не вийти")
+      : (x.ring ? "Кільце воріт зникає" : x.n ? "Відчиняються ворота" : "Двері зали відчиняються"), x.n > 1 ? ` (${x.n})` : "");
+    if (x.k === "aggro") return h("li", {}, "Скидає агро — б'є того, хто ближче / першим");
+    return null;
+  }
+  function mechBlock(m) {
+    if (!m.mech || !m.mech.length) return null;
+    return [h("h4", {}, "Механіка"), m.mech.map((e) => {
+      const acts = e.a.map(mechAct).filter(Boolean);
+      return acts.length ? h("div", { class: "mech-ev" }, h("div", { class: "mech-w" }, e.w), h("ul", { class: "q-need" }, acts)) : null;
+    }), h("p", { class: "muted small" }, "З AI-поведінки сервера (aipolicy): умови, таймери, вміння, виклик мобів і пасток.")];
+  }
+
   function objPanel(o) {
     const qs = o.id ? questsOfNpc(o.id) : [];
     return [back(), h("h3", {}, o.n || (o.k === "gate" ? "Ворота" : "")), o.note && !o.gl ? h("p", {}, o.note) : null,
@@ -590,6 +614,12 @@
       });
     }
 
+    // механіка вибраного боса: де з'являються пастки й викликані моби
+    const selBoss = shown.find((x) => x.key === st.sel);
+    const mpts = selBoss && !selObj ? mechPts(D.monsters[mapRecs(selBoss)[st.mt]]) : [];
+    for (const [X, Y, , k, w] of mpts) add(pins, h("div", { class: `mechpt ${k}`, title: `${k === "trap" ? "Пастка" : "Викликаний моб"} — ${w}`,
+      style: `left:${X / 10.24}%;top:${Y / 10.24}%` }));
+
     // вибраний бос поза видимою частиною мапи — плавно центруємо на ньому
     const selB = shown.find((x) => x.key === st.sel);
     if (selB) {
@@ -603,7 +633,7 @@
       }
     }
     const panel = $("#map-panel");
-    if (frame3d) frame3d.contentWindow.postMessage({ xx3dSel: selObj ? { k: selObj.k, i: selObj.i } : null, need: [...need] }, location.origin);
+    if (frame3d) frame3d.contentWindow.postMessage({ xx3dSel: selObj ? { k: selObj.k, i: selObj.i } : null, need: [...need], mech: mpts }, location.origin);
     if (selObj) {
       put(panel, selObj.k === "mob" ? mobPanel(selObj.i) : selObj.k === "quest" ? questPanel(selObj.i)
         : selObj.k === "item" ? itemMapPanel(selObj.i) : objPanel(D.hall[selObj.i]));
@@ -642,6 +672,7 @@
     put(panel, back(), h("h3", {}, b.name), h("div", { class: "sub" }, `${code(g, st.mt)} · ${mode}${st.mm === "party" && !b.solo ? ", лише високий" : ""}`,
       h("span", { class: "arch" }, ` · у грі «${m.n}»`)),
       b.note ? h("div", { class: "note" }, b.note) : null,
+      mechBlock(m),
       dropInfo(m),
       h("h4", {}, "Матеріали для крафту"), main.length ? dropTable(main, false, false, pickItem) : h("p", { class: "muted" }, "Немає."),
       other.length ? [h("h4", {}, "Інший дроп"), dropTable(other, true, false, pickItem)] : null,
