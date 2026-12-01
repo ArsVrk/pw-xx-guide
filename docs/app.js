@@ -279,8 +279,20 @@
       o.note ? h("span", { class: "muted small" }, ` — ${o.note}`) : null))] : null;
 
   // чи є об'єкт у вибраному стані: g — галерея (null — уся мапа), mode, t — рівень (null — не вибрано: показати все)
+  // ворота з логікою з AI сервера (o.gl: хто відчиняє / зачиняє): відчинені, якщо їх відчиняє вибір у стовпа,
+  // що відповідає стану (квест галереї, режим і рівень; «середню» кількість мобів вважаємо обраною). Ворота, які
+  // відчиняє смерть боса, лишаються зачиненими — на мапі це видно, з приміткою, хто відчиняє.
+  function gateOpen(o, g, mode, t) {
+    return (o.gl.open || []).some((e) => e.c && (
+      e.c.t !== undefined ? e.c.g === g && e.c.mode === mode && e.c.t === t
+        : e.c.mobs !== undefined ? e.c.g === g && e.c.mobs
+        : e.c.bosses !== undefined ? false
+        : e.c.mode ? e.c.mode === mode
+        : e.c.g === g));
+  }
   function objShown(o, g, mode, t) {
     if (g === null || t === null || t === undefined) return true;
+    if (o.k === "gate" && o.gl) return !gateOpen(o, g, mode, t);
     if (o.open !== undefined) return o.open !== g;              // вхідні ворота галереї відчинені, коли вона йде
     const c = o.c;
     if (!c) return true;
@@ -441,9 +453,16 @@
     return new Set(D.mobs.l.filter((r) => r[5] === g && r[6] === m && r[7] === t && D.mobs.t[r[0]].n === n).map((r) => r[0]));
   }
 
+  // хто відчиняє / зачиняє ворота: бос (клікабельний) і коли, або вибір у стовпа
+  const glRow = (e) => h("li", {}, e.ctl ? e.ctl : [e.key ? h("a", { onclick: () => navBoss(e.key) }, e.n) : h("b", {}, e.n), ` — ${e.w}`]);
+  const gateInfo = (o) => o.gl ? [
+    o.gl.open.length ? [h("h4", {}, "Відчиняються"), h("ul", { class: "q-need" }, o.gl.open.map(glRow))] : null,
+    o.gl.close.length ? [h("h4", {}, "Зачиняються"), h("ul", { class: "q-need" }, o.gl.close.map(glRow))] : null,
+    h("p", { class: "muted small" }, "З AI-поведінки монстрів сервера (aipolicy): смерть боса чи вибір у стовпа вмикає або вимикає контролер воріт.")] : null;
   function objPanel(o) {
     const qs = o.id ? questsOfNpc(o.id) : [];
-    return [back(), h("h3", {}, o.n || (o.k === "gate" ? "Ворота" : "")), o.note ? h("p", {}, o.note) : null,
+    return [back(), h("h3", {}, o.n || (o.k === "gate" ? "Ворота" : "")), o.note && !o.gl ? h("p", {}, o.note) : null,
+      gateInfo(o),
       questList(qs, "Квести"),
       o.k === "chest" && o.item ? [h("p", {}, "Дає матеріал (один):"), dropRow(o.item, null, { tag: o.num, onclick: () => go("#items/" + o.item) }),
         h("p", { class: "muted small" }, (o.zone ? `Місце випадкове — будь-де в зоні ~${o.zone}×${o.zone} м навколо позначки. ` : "") +
@@ -535,7 +554,8 @@
         if (!objShown(o, st.mg, st.mm, st.mt)) return;
         const pos = `left:${o.X / 10.24}%;top:${o.Y / 10.24}%`;
         if (o.k === "gate") {
-          add(pins, h("div", { class: "gbar", title: "Ворота" + (o.note ? ` — ${o.note}` : ""), onclick: () => pickObj("obj", i),
+          const gt = o.gl ? o.gl.open.filter((e) => !e.ctl).map((e) => `відчиняє ${e.n} (${e.w})`).join("; ") : o.note;
+          add(pins, h("div", { class: "gbar" + (selObj && selObj.k === "obj" && selObj.i === i ? " sel" : ""), title: "Ворота" + (gt ? ` — ${gt}` : ""), onclick: () => pickObj("obj", i),
             style: `${pos};width:${14.1 / 10.24}%;transform:translate(-50%,-50%) rotate(${o.rot || 0}deg)` }));
           return;
         }

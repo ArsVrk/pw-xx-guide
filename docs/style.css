@@ -375,3 +375,4 @@ button.btn3d { font: inherit; background: none; color: var(--gold2); cursor: poi
 a.backmap { cursor: pointer; color: var(--gold2); font-weight: 600; }
 .backtop { margin: 0 0 6px; font-size: 13px; }
 .backtop a { cursor: pointer; color: var(--gold2); }
+.gbar.sel { background: #fff; box-shadow: 0 0 8px #fff; }

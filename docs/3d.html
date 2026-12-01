@@ -61,7 +61,7 @@
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=27"></script>
+<script src="data.js?v=28"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -369,7 +369,19 @@ function groundAt(X, Y, ray, H) {
 }
 // чи є об'єкт у вибраному стані (як на мапі, app.js objShown): вхідні ворота своєї галереї відчинені; квестові NPC —
 // лише свого режиму й рівня; статуї й ворота соло — лише в соло
+// ворота з логікою з AI сервера (o.gl: хто відчиняє / зачиняє): відчинені, якщо їх відчиняє вибір у стовпа,
+// що відповідає стану (квест галереї, режим і рівень; «середню» кількість мобів вважаємо обраною). Ворота, які
+// відчиняє смерть боса, лишаються зачиненими — на мапі це видно, з приміткою, хто відчиняє.
+function gateOpen(o, g, mode, t) {
+  return (o.gl.open || []).some((e) => e.c && (
+    e.c.t !== undefined ? e.c.g === g && e.c.mode === mode && e.c.t === t
+      : e.c.mobs !== undefined ? e.c.g === g && e.c.mobs
+      : e.c.bosses !== undefined ? false
+      : e.c.mode ? e.c.mode === mode
+      : e.c.g === g));
+}
 function objShown(o, g, mode, t) {
+  if (o.k === "gate" && o.gl) return !gateOpen(o, g, mode, t);
   if (o.open !== undefined) return o.open !== g;
   const c = o.c;
   if (!c) return true;
