@@ -383,3 +383,10 @@ a.backmap { cursor: pointer; color: var(--gold2); font-weight: 600; }
 .mechpt.mob { background: #c58cff; box-shadow: 0 0 8px #c58cff; }
 .mech-btn { display: block; margin: 8px 0; font: inherit; font-size: 14px; background: var(--bg2); color: var(--gold2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
 .mech-btn.on { border-color: var(--gold); }
+.acts { margin: 8px 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.acts .muted { width: 100%; }
+.btn.act { font: inherit; font-size: 13px; background: var(--bg2); color: var(--gold2); border: 1px solid var(--line); border-radius: 7px; padding: 3px 9px; cursor: pointer; }
+.btn.act:hover { border-color: var(--gold); }
+svg.patrol polyline { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-dasharray: 4 3; }
+svg.patrol .pmob { stroke: #e2483a; opacity: .75; }
+svg.patrol .pball { stroke: #ff9a2e; stroke-width: 2.5; opacity: .9; }

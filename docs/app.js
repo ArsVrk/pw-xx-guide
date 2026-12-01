@@ -324,6 +324,7 @@
     const g = D.galleries[mg];
     return [back(), h("h3", {}, t.n), h("div", { class: "sub" }, g ? `${code(g, mt)} · ${mm === "solo" ? "соло" : "паті"} · рівень моба ${t.lv}` : `рівень ${t.lv}`),
       h("p", {}, mg === -1 ? "Блукає завжди, незалежно від режиму й рівня." : `Звичайний моб. На цьому рівні таких: ${same}.`),
+      D.mobs.l[i][8] ? h("p", { class: "muted small" }, "Патрулює маршрутом (пунктир на мапі) — у 3D видно, як ходить.") : null,
       t.d && t.d.length ? [dropInfo(t),
         (() => { const main = t.d.filter((d) => d.craft && !isCommon(d.id)), other = t.d.filter((d) => !d.craft || isCommon(d.id));
           return [main.length ? [h("h4", {}, "Матеріали для крафту"), dropTable(main, false, false, pickItem)] : null,
@@ -496,7 +497,8 @@
       o.k === "chest" && o.item ? [h("p", {}, "Дає матеріал (один):"), dropRow(o.item, null, { tag: o.num, onclick: () => go("#items/" + o.item) }),
         h("p", { class: "muted small" }, (o.zone ? `Місце випадкове — будь-де в зоні ~${o.zone}×${o.zone} м навколо позначки. ` : "") +
           "На кожному рівні — свій матеріал і своя кількість скринь.")] : null,
-      o.k === "trap" ? h("p", { class: "muted small" }, o.dome ? "Статуя із зеленим куполом; стоїть завжди. Пастки, які викликають боси під час бою, тут не показано." : "Куля-пастка; стоїть завжди.") : null,
+      o.k === "trap" ? h("p", { class: "muted small" }, o.dome ? "Статуя із зеленим куполом; стоїть завжди. Пастки, які викликають боси під час бою, тут не показано."
+        : o.path ? "Куля-пастка котиться коридором туди-сюди (помаранчевий пунктир на мапі; у 3D видно рух). Влучання — дуже боляче." : "Куля-пастка.") : null,
       o.to ? h("p", { class: "muted small" }, "Лінія на мапі показує, куди переносить телепорт.") : null,
       o.c && o.c.mode ? h("p", { class: "muted small" }, `Лише в режимі «${o.c.mode === "solo" ? "соло" : "паті"}»` +
         (o.c.t ? `, рівень ${o.c.t.map((x) => `${o.c.g + 1}-${x + 1}`).join(", ")}` : "") + ".") : null,
@@ -520,6 +522,24 @@
       frame3d.contentWindow.location.hash = hash;
     }
   }
+  // дії боса в 3D: 3D повідомляє, які є (xx3dClips), картка показує кнопки, натискання — програти в 3D
+  const bossClips = {};
+  const ACT_UA = { "стоїть": "Стоїть", "відпочиває": "Відпочиває", "насторожі": "Насторожі", "іде": "Іде", "біжить": "Біжить",
+    "отримує удар": "Отримує удар", "смерть": "Смерть" };
+  function actButtons(key) {
+    const fam = bossClips[key];
+    if (!is3d() || !fam || !fam.length) return null;
+    return h("div", { class: "acts" }, h("div", { class: "muted small" }, "Дії в 3D:"),
+      fam.map((f) => h("button", { class: "btn act", onclick: () => frame3d && frame3d.contentWindow.postMessage({ xx3dAct: { key, fam: f } }, location.origin) },
+        ACT_UA[f] || f[0].toUpperCase() + f.slice(1))));
+  }
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin || !e.data || !e.data.xx3dClips) return;
+    const { key, fam } = e.data.xx3dClips;
+    if (JSON.stringify(bossClips[key]) === JSON.stringify(fam)) return;
+    bossClips[key] = fam;
+    if (st.sel === key) renderMap();
+  });
   // клік по об'єкту в 3D → та сама панель, що й на мапі
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || !e.data || !e.data.xx3d) return;
@@ -604,6 +624,24 @@
       });
     }
 
+    // маршрути патрулів (data/paths.json ← path.sev): моби рівня — червоний пунктир, кулі-пастки — помаранчевий
+    if (D.paths && showBosses) {
+      const ps = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      ps.setAttribute("viewBox", "0 0 1024 1024"); ps.setAttribute("preserveAspectRatio", "none"); ps.setAttribute("class", "obj-lines patrol");
+      const draw = (pid, cls) => {
+        const p = D.paths[pid];
+        if (!p) return;
+        const pl = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+        pl.setAttribute("points", p.map(([x, y]) => `${x},${y}`).join(" ")); pl.setAttribute("class", cls);
+        ps.append(pl);
+      };
+      const seenP = new Set();
+      if ($("#map-mobs").checked && D.mobs) for (const r of D.mobs.l)
+        if (r[8] && !seenP.has(r[8]) && ((r[5] === st.mg && r[6] === st.mm && r[7] === st.mt) || r[5] === -1)) { seenP.add(r[8]); draw(r[8], "pmob"); }
+      if (D.hall) for (const o of D.hall) if (o.path && !seenP.has(o.path)) { seenP.add(o.path); draw(o.path, "pball"); }
+      add(pins, ps);
+    }
+
     // звичайні моби вибраного рівня (data/mobs.json): дрібні точки, назва й рівень — у підказці
     const mobT = $("#map-mobs");
     if (!mobT.dataset.on) { mobT.dataset.on = 1; mobT.checked = store("xx.mapMobs") !== "0"; mobT.onchange = () => { store("xx.mapMobs", mobT.checked ? "1" : "0"); renderMap(); }; }
@@ -677,6 +715,7 @@
     put(panel, back(), h("h3", {}, b.name), h("div", { class: "sub" }, `${code(g, st.mt)} · ${mode}${st.mm === "party" && !b.solo ? ", лише високий" : ""}`,
       h("span", { class: "arch" }, ` · у грі «${m.n}»`)),
       b.note ? h("div", { class: "note" }, b.note) : null,
+      actButtons(b.key),
       mechBlock(m),
       dropInfo(m),
       h("h4", {}, "Матеріали для крафту"), main.length ? dropTable(main, false, false, pickItem) : h("p", { class: "muted" }, "Немає."),

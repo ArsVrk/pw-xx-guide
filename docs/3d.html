@@ -54,6 +54,7 @@
   <label><input type="checkbox" id="roofs"> Стелі й дахи</label>
   <label><input type="checkbox" id="bosses" checked> Боси</label>
   <label><input type="checkbox" id="mobs" checked> Моби</label>
+  <label title="Моделі рухаються (лише ті, що ближче до камери)"><input type="checkbox" id="anim" checked> Анімація</label>
   <label><input type="checkbox" id="hall" checked> NPC, ворота, скрині, пастки</label>
   <button class="btn" id="reset">Скинути вигляд</button>
 </div>
@@ -61,7 +62,7 @@
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=29"></script>
+<script src="data.js?v=30"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -73,9 +74,10 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MapControls } from "three/addons/controls/MapControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import { clone as skClone } from "three/addons/utils/SkeletonUtils.js";
 
 const D = window.DATA;
-const MODEL_V = 20;   // версія файлів моделей (кеш браузера)
+const MODEL_V = 21;   // версія файлів моделей (кеш браузера)
 const $ = (s) => document.querySelector(s);
 
 // стан: галерея (0…2), режим, рівень — з адреси #g/mode/tier, як на мапі
@@ -245,6 +247,36 @@ function loadModel() {
 // Позиція й поворот: data/bosses.json → place3d {pos: [X, Y] у метрах мапи, yaw: градуси} (виставляється вручну);
 // без place3d — точка появи з npcgen і поворот 0.
 const bossModelCache = {};
+const animated = new Set();          // моделі з міксером (оновлюються в циклі малювання)
+// «атака 1 — замах» + «атака 1 — удар» → одна дія «атака 1»; службові (стоїть, іде…) — окремо
+const BASIC = ["стоїть", "відпочиває", "насторожі", "іде", "біжить", "отримує удар", "смерть"];
+const famOf = (n) => n.replace(/ — (замах|удар|каст)$/, "");
+function families(anims) {
+  const f = [];
+  for (const a of anims) { const k = famOf(a.name); if (!f.includes(k)) f.push(k); }
+  return f.sort((a, b) => (BASIC.indexOf(a) + 1 || 0) - (BASIC.indexOf(b) + 1 || 0));
+}
+// програти дію: каст → замах → удар (що є), один раз; потім знову «стоїть»
+function playFamily(o, fam) {
+  const { mixer, idle, anims } = o.userData;
+  const seq = ["каст", "замах", "удар"].map((p) => anims.find((a) => a.name === `${fam} — ${p}`)).filter(Boolean);
+  if (!seq.length) { const one = anims.find((a) => a.name === fam); if (one) seq.push(one); }
+  if (!seq.length) return;
+  mixer.stopAllAction();
+  if (o.userData.onFin) mixer.removeEventListener("finished", o.userData.onFin);
+  let k = 0;
+  const step = () => {
+    const a = mixer.clipAction(seq[k]); a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = fam === "смерть"; a.play();
+  };
+  o.userData.onFin = () => {
+    k++;
+    if (k < seq.length) { mixer.stopAllAction(); step(); return; }
+    if (fam === "смерть") return;                       // лишається лежати
+    setTimeout(() => { mixer.stopAllAction(); mixer.clipAction(idle).reset().play(); }, 400);
+  };
+  mixer.addEventListener("finished", o.userData.onFin);
+  step();
+}
 // клік по об'єкту → мапа показує його в бічній панелі: {k: "boss", key} | {k: "obj", i} (D.hall) | {k: "mob", i} (D.mobs.l)
 function pick(info) {
   if (EMBED && parent !== window) parent.postMessage({ xx3d: info }, location.origin);
@@ -260,24 +292,37 @@ function addBossModel(file, x, y, z, yawDeg, key, scale, ground, group = bossGro
   // початок координат файлу далеко від тіла — поворот навколо нього заносив модель у стіну
   const put = (src) => {
     if (group.userData.key !== key) return;
-    const inner = src.clone();
-    const bb = new THREE.Box3().setFromObject(inner), c = bb.getCenter(new THREE.Vector3());
+    const anims = src.animations || [];
+    const inner = anims.length ? skClone(src.scene) : src.scene.clone();
+    let mixer = null, idle = null;
+    if (anims.length) {
+      // анімована модель (скелет + дії): «стоїть» / «відпочиває» по колу, з випадкового моменту — щоб не синхронно
+      inner.traverse((m) => { if (m.isSkinnedMesh) m.frustumCulled = false; });
+      mixer = new THREE.AnimationMixer(inner);
+      idle = anims.find((a) => a.name === "стоїть") || anims.find((a) => a.name === "відпочиває") || anims[0];
+      const act = mixer.clipAction(idle); act.play(); act.time = Math.random() * idle.duration;
+      mixer.update(0); inner.updateMatrixWorld(true);
+    }
+    const bb = new THREE.Box3().setFromObject(inner, !!mixer), c = bb.getCenter(new THREE.Vector3());
     inner.position.set(-c.x, ground ? -bb.min.y : 0, -c.z);   // ground — поставити низом габаритів на підлогу
     const o = new THREE.Group();
     o.add(inner);
     o.position.set(x, y, z); o.scale.setScalar(scale || 1); o.rotation.y = (yawDeg || 0) * Math.PI / 180;
     if (info) o.userData.pick = info;
+    if (mixer) { Object.assign(o.userData, { mixer, idle, anims }); animated.add(o); }
     group.add(o);
-    if (onSize) onSize((bb.max.y - bb.min.y) * (scale || 1));   // висота моделі — щоб поставити підпис над нею
+    if (mixer && info && info.k === "boss" && EMBED && parent !== window)   // мапі — які дії є в боса (кнопки в картці)
+      parent.postMessage({ xx3dClips: { key: info.key, fam: families(anims) } }, location.origin);
+    if (onSize) onSize((bb.max.y - bb.min.y) * (scale || 1), o);   // висота моделі — щоб поставити підпис над нею
   };
   const c = bossModelCache[file];
-  if (c instanceof THREE.Object3D) return put(c);
+  if (c && c.scene) return put(c);
   if (c) { c.push(put); return; }
   bossModelCache[file] = [put];
   new GLTFLoader().load(`3d/boss/${file}.glb?v=${MODEL_V}`, (g) => {
     const waiting = bossModelCache[file];
-    bossModelCache[file] = g.scene;
-    for (const f of waiting) f(g.scene);
+    bossModelCache[file] = { scene: g.scene, animations: g.animations };
+    for (const f of waiting) f(bossModelCache[file]);
   });
 }
 
@@ -293,7 +338,8 @@ function placeMobs() {
   const key = `mobs${st.g}/${st.mode}/${st.t}`; mobGroup.userData.key = key;
   if (!model || !floorPx || !D.mobs) return;
   const ray = new THREE.Raycaster();
-  D.mobs.l.forEach(([id, X, Y, H, yaw, mg, mm, mt], mi) => {
+  D.mobs.l.forEach((row, mi) => {
+    const [id, X, Y, H, yaw, mg, mm, mt] = row;
     if (!((mg === st.g && mm === st.mode && mt === st.t) || mg === -1)) return;
     const info = { k: "mob", i: mi };
     const t = D.mobs.t[id];
@@ -303,7 +349,11 @@ function placeMobs() {
     pickable(el, info); el.dataset.mob = mi;
     const s = document.createElement("small"); s.textContent = `рів. ${t.lv}`; el.append(s);
     const obj = new CSS2DObject(el); obj.position.set(x, y + 2.6 * (t.s || 1), z); obj.userData.mid = id;
-    if (t.m) addBossModel(t.m, x, y, z, yaw, key, t.s, true, mobGroup, (hgt) => obj.position.setY(y + hgt + 0.3), info);
+    const pr = D.paths && D.paths[row[8]];
+    if (t.m) addBossModel(t.m, x, y, z, yaw, key, t.s, true, mobGroup, (hgt, o) => {
+      obj.position.setY(y + hgt + 0.3);
+      if (pr) startPatrol(o, pr, 2.2, obj, hgt + 0.3);     // патруль: іде маршрутом, підпис — за ним
+    }, info);
     mobGroup.add(obj); mobLabels.push(obj);
   });
 }
@@ -400,7 +450,8 @@ function placeHall() {
     const [x, y, z, miss] = groundAt(h.X, h.Y, ray, h.H);
     if (miss > 30) return;                               // не в моделі цієї галереї
     // поворот у грі — за годинниковою стрілкою, якщо дивитись згори (перевірено воротами в діагональних коридорах)
-    if (h.m) addBossModel(h.m, x, y, z, -(h.rot || 0), key, h.s, true, hallGroup, null, info);
+    const hp = h.path && D.paths && D.paths[h.path];
+    if (h.m) addBossModel(h.m, x, y, z, -(h.rot || 0), key, h.s, true, hallGroup, hp ? (hgt, o) => startPatrol(o, hp, 6, null, 0) : null, info);
     if (h.dome) {                                        // зелений купол пастки (у грі — ефект «传送丛林光环»)
       const dome = new THREE.Mesh(new THREE.SphereGeometry(5, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2),
         new THREE.MeshBasicMaterial({ color: 0x2ee66b, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
@@ -505,6 +556,12 @@ function placeMech() {
   }
 }
 window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin || !e.data || !e.data.xx3dAct) return;
+  const { key, fam } = e.data.xx3dAct;
+  for (const o of bossGroup.children) if (o.userData.mixer && o.userData.pick && o.userData.pick.key === key) playFamily(o, fam);
+  focusBoss(key);
+});
+window.addEventListener("message", (e) => {
   if (e.origin !== location.origin || !e.data || !("xx3dSel" in e.data)) return;
   const mp = JSON.stringify(e.data.mech || []);
   if (mp !== JSON.stringify(mechPts)) { mechPts = e.data.mech || []; placeMech(); }
@@ -520,7 +577,49 @@ window.addEventListener("hashchange", () => {
 });
 
 go(true);
-renderer.setAnimationLoop(() => { controls.update(); mobLabelsLOD(); renderer.render(scene, camera); labels.render(scene, camera); });
+// патрулі (маршрути path.sev): точки в систему моделі (висота — найближча до даних сервера), рух з постійною
+// швидкістю по замкненій ламаній, поворот — за напрямом руху (як у босів: yaw = atan2(dx, dz) у координатах сцени)
+function startPatrol(o, path, speed, label, lh) {
+  const ray = new THREE.Raycaster();
+  const pts = path.map(([X, Y, H]) => { const [x, y, z] = groundAt(X, Y, ray, H); return new THREE.Vector3(x, y, z); });
+  if (pts.length < 2) return;
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
+  // старт — у точці маршруту, найближчій до місця появи
+  let best = 0, bd = 1e9;
+  pts.forEach((p, i) => { const d = p.distanceTo(o.position); if (d < bd) { bd = d; best = i; } });
+  o.userData.patrol = { pts, cum, total: cum[cum.length - 1], s: cum[best], speed, label, lh };
+  const { anims, mixer } = o.userData;
+  const walk = anims && (anims.find((a) => a.name === "іде") || anims.find((a) => a.name === "біжить"));
+  if (walk) { mixer.stopAllAction(); mixer.clipAction(walk).play(); o.userData.idle = walk; }
+  if (!o.userData.mixer) animated.add(o);
+}
+const _pd = new THREE.Vector3();
+function stepPatrol(o, dt) {
+  const P = o.userData.patrol;
+  if (!P || P.total <= 0) return;
+  P.s = (P.s + P.speed * dt) % P.total;
+  let i = 1;
+  while (i < P.cum.length - 1 && P.cum[i] < P.s) i++;
+  const a = P.pts[i - 1], b = P.pts[i], f = (P.s - P.cum[i - 1]) / Math.max(P.cum[i] - P.cum[i - 1], 1e-6);
+  o.position.lerpVectors(a, b, f);
+  _pd.subVectors(b, a);
+  if (_pd.lengthSq() > 1e-6) o.rotation.y = Math.atan2(_pd.x, _pd.z);
+  if (P.label) P.label.position.set(o.position.x, o.position.y + P.lh, o.position.z);
+}
+const clock = new THREE.Clock(), _ap = new THREE.Vector3();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  controls.update(); mobLabelsLOD();
+  if ($("#anim").checked) for (const o of animated) {
+    if (!o.parent) { animated.delete(o); continue; }
+    // рухаємо лише тих, хто ближче до камери (боси — далі) і видимий: слабкому ноутбуку легше
+    const lim = o.parent === bossGroup ? 400 : 160;
+    if (o.userData.patrol) stepPatrol(o, dt);              // ходять завжди (щоб не «застрягали» далеко від камери)
+    if (o.userData.mixer && o.parent.visible && o.getWorldPosition(_ap).distanceTo(camera.position) < lim) o.userData.mixer.update(dt);
+  }
+  renderer.render(scene, camera); labels.render(scene, camera);
+});
 window.__3d = { scene, camera, renderer, controls, THREE, get model() { return model; } };  // для налагодження
 </script>
 </body>
