@@ -353,3 +353,20 @@ button.btn3d { font: inherit; background: none; color: var(--gold2); cursor: poi
 .mob { cursor: pointer; }
 .mob.sel { background: #fff; width: 9px; height: 9px; box-shadow: 0 0 8px #fff; z-index: 3; }
 .gbar { cursor: pointer; }
+
+/* квести */
+.q-row { margin: 4px 0; }
+.q-row a, .q-need a, .q-aw a, .sub a { cursor: pointer; color: var(--gold2); }
+.q-d { white-space: pre-line; font-size: 14px; line-height: 1.45; }
+.q-need { margin: 6px 0; padding-left: 18px; font-size: 14px; }
+.q-need li { margin: 2px 0; }
+.q-aw { font-size: 13px; color: var(--muted); margin: 4px 0 6px; }
+.q-steps { padding-left: 20px; margin: 6px 0; }
+.q-step { margin: 8px 0; padding-left: 2px; }
+.q-sn { font-weight: 600; color: var(--gold2); }
+.q-ord { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.q-talk { margin: 6px 0; font-size: 13px; }
+.q-talk summary { cursor: pointer; color: var(--muted); }
+.q-talk p { margin: 4px 0; line-height: 1.4; }
+.q-th { color: var(--gold); font-size: 12px; margin-top: 6px; }
+.mob.need { background: #ffd34d; width: 9px; height: 9px; box-shadow: 0 0 0 2px #000a, 0 0 10px #ffd34d; z-index: 2; }
