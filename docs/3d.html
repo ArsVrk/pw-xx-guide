@@ -48,7 +48,7 @@
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=23"></script>
+<script src="data.js?v=24"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -62,7 +62,7 @@ import { MapControls } from "three/addons/controls/MapControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
 const D = window.DATA;
-const MODEL_V = 16;   // версія файлів моделей (кеш браузера)
+const MODEL_V = 17;   // версія файлів моделей (кеш браузера)
 const $ = (s) => document.querySelector(s);
 
 // стан: галерея (0…2), режим, рівень — з адреси #g/mode/tier, як на мапі
@@ -273,13 +273,16 @@ function placeBosses() {
 // Показуємо стан «йде вибрана галерея в обраному режимі й рівні»: її вхідні ворота відчинені.
 const hallGroup = new THREE.Group();
 scene.add(hallGroup);
-function groundAt(X, Y, ray) {
+function groundAt(X, Y, ray, H) {
   const i = (Math.min(1023, Math.floor(Y)) * 1024 + Math.min(1023, Math.floor(X))) * 4;
   const fh = (floorPx[i] * 256 + floorPx[i + 1]) / 10 - center[1];   // підлога в системі моделі
   const x = X - 512 - center[0], z = -((512 - Y) - center[2]);
   ray.set(new THREE.Vector3(x, 1000, z), new THREE.Vector3(0, -1, 0));
   let y = fh, best = 1e9;
-  for (const hh of ray.intersectObject(model, true)) { const d = Math.abs(hh.point.y - fh); if (d < best) { best = d; y = hh.point.y; } }
+  // H — висота з даних сервера (кілька поверхів: пастка в коридорі під залою); без неї — найближче до підлоги з floor.png
+  const want = H !== undefined ? H - center[1] : fh;
+  if (H !== undefined) y = want;
+  for (const hh of ray.intersectObject(model, true)) { const d = Math.abs(hh.point.y - want); if (d < best) { best = d; y = hh.point.y; } }
   return [x, y, z, best];                              // best — відстань до підлоги; велика — точка поза цією моделлю
 }
 // чи є об'єкт у вибраному стані (як на мапі, app.js objShown): вхідні ворота своєї галереї відчинені; квестові NPC —
@@ -299,10 +302,16 @@ function placeHall() {
   const ray = new THREE.Raycaster();
   for (const h of D.hall) {
     if (!objShown(h, st.g, st.mode, st.t)) continue;
-    const [x, y, z, miss] = groundAt(h.X, h.Y, ray);
+    const [x, y, z, miss] = groundAt(h.X, h.Y, ray, h.H);
     if (miss > 30) continue;                             // не в моделі цієї галереї
     // поворот у грі — за годинниковою стрілкою, якщо дивитись згори (перевірено воротами в діагональних коридорах)
     if (h.m) addBossModel(h.m, x, y, z, -(h.rot || 0), key, h.s, true, hallGroup);
+    if (h.ex) {                                          // зона, де випадково з'являється скриня
+      const zone = new THREE.Mesh(new THREE.PlaneGeometry(h.ex[0] * 2, h.ex[1] * 2),
+        new THREE.MeshBasicMaterial({ color: 0xffb14a, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }));
+      zone.rotation.x = -Math.PI / 2; zone.position.set(x, y + 0.1, z);
+      hallGroup.add(zone);
+    }
     if (h.dome) {                                        // зелений купол пастки (у грі — ефект «传送丛林光环»)
       const dome = new THREE.Mesh(new THREE.SphereGeometry(5, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2),
         new THREE.MeshBasicMaterial({ color: 0x2ee66b, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
@@ -321,7 +330,7 @@ function placeHall() {
     const el = document.createElement("div"); el.className = `boss h ${h.k}`;
     if (!$("#hall").checked) el.style.display = "none";
     el.textContent = h.g !== undefined && h.k === "portal" ? `${h.n}${h.g === st.g ? " — відкритий" : " — за воротами"}`
-      : h.k === "chest" && h.item ? `Скриня: ${D.items[h.item]?.n || h.item}` : h.n;
+      : h.k === "chest" && h.item ? `${h.n}: ${D.items[h.item]?.n || h.item}` : h.n;
     if (h.note && h.k !== "portal") { const s = document.createElement("small"); s.textContent = h.note; el.append(s); }
     const obj = new CSS2DObject(el);
     obj.position.set(x, y + (LABEL_H[h.k] || 2.6), z);

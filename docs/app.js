@@ -277,7 +277,8 @@
   function objPanel(o) {
     return [h("h3", {}, o.n), o.note ? h("p", {}, o.note) : null,
       o.k === "chest" && o.item ? [h("p", {}, "Дає матеріал (один):"), dropRow(o.item, null, { tag: o.num, onclick: () => go("#items/" + o.item) }),
-        h("p", { class: "muted small" }, "У грі скриня зветься «Сутінки Баосянг»; на кожному рівні — свій матеріал і своя кількість скринь.")] : null,
+        h("p", { class: "muted small" }, (o.ex ? "З'являється у випадковому місці позначеної зони. " : "") +
+          "На кожному рівні — свій матеріал і своя кількість скринь.")] : null,
       o.k === "trap" ? h("p", { class: "muted small" }, o.dome ? "Статуя із зеленим куполом; стоїть завжди. Пастки, які викликають боси під час бою, тут не показано." : "Куля-пастка; стоїть завжди.") : null,
       o.to ? h("p", { class: "muted small" }, "Лінія на мапі показує, куди переносить телепорт.") : null,
       o.c && o.c.mode ? h("p", { class: "muted small" }, `Лише в режимі «${o.c.mode === "solo" ? "соло" : "паті"}»` +
@@ -340,6 +341,7 @@
           return;
         }
         if (o.k === "messenger") return;
+        if (o.ex) add(pins, h("div", { class: "czone", style: `${pos};width:${o.ex[0] * 2 / 10.24}%;height:${o.ex[1] * 2 / 10.24}%` }));
         const sel = selObj && selObj.i === i;
         const tip = o.k === "chest" && o.item ? `${o.n}: ${item(o.item).n} (${o.num})` : o.n + (o.note ? ` — ${o.note}` : "");
         add(pins, h("div", {
