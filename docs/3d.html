@@ -27,6 +27,13 @@
   .boss::before { content: ""; position: absolute; left: 0; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%;
     background: #e2483a; border: 2px solid #fff; box-sizing: border-box; }
   .boss.h::before { background: #e0b45c; }
+  .boss.pick { pointer-events: auto; cursor: pointer; }
+  .boss.pick:hover { color: #f3d58f; }
+  .boss.sel { color: #f3d58f; }
+  .boss.sel::before { background: #f3d58f; box-shadow: 0 0 10px #f3d58f; }
+  .embed .bar { left: 8px; right: auto; top: 8px; padding: 6px 10px; gap: 6px 12px; font-size: 13px; }
+  .embed .bar > a, .embed #gal, .embed #mode, .embed #tier { display: none; }
+  .embed .hint { display: none; }
   .boss.h.portal::before, .boss.h.exit::before { background: #3fa0ff; }
   .boss.h.chest::before { background: #b5793a; }
   .boss.mob { font-weight: 500; font-size: 11px; color: #f1d2c9; }
@@ -70,13 +77,23 @@ const MODEL_V = 20;   // версія файлів моделей (кеш бра
 const $ = (s) => document.querySelector(s);
 
 // стан: галерея (0…2), режим, рівень — з адреси #g/mode/tier, як на мапі
-const st = { g: 0, mode: "party", t: 2 };
-{
-  const [g, mode, t] = location.hash.slice(1).split("/");
+const st = { g: 0, mode: "party", t: 2, sel: null };
+function readHash() {
+  const [g, mode, t, sel] = location.hash.slice(1).split("/");
   if (g !== undefined && g !== "" && +g >= 0 && +g <= 2) st.g = +g;
   if (mode === "solo" || mode === "party") st.mode = mode;
   if (t !== undefined && t !== "" && +t >= 0 && +t <= 2) st.t = +t;
+  st.sel = sel || null;
 }
+readHash();
+// 3D живе у вкладці «Мапа» (iframe ?embed): галерею, режим і рівень обирає мапа, кліки по об'єктах ідуть їй;
+// відкрита напряму сторінка переходить на мапу в режимі 3D
+const EMBED = new URLSearchParams(location.search).has("embed");
+if (!EMBED) {
+  try { localStorage.setItem("xx.map3d", "1"); } catch (e) { /* без сховища — просто на мапу */ }
+  location.replace(`./#map/${st.g}/${st.mode}/${st.t}`);
+}
+if (EMBED) document.documentElement.classList.add("embed");
 
 const view = $("#view");
 // логарифмічний буфер глибини — менше «мерехтіння» поверхонь, що лежать майже впритул (вікна на стінах)
@@ -173,7 +190,7 @@ function ui() {
   seg($("#gal"), D.galleries.map((x, i) => [i, x.name, `«${x.title}» — ${x.area}`]), st.g, (v) => { st.g = +v; go(true); });
   seg($("#mode"), [["solo", "Соло"], ["party", "Паті"]], st.mode, (v) => { st.mode = v; go(false); });
   seg($("#tier"), g.tiers.map((x, i) => [i, `${g.id}-${i + 1}`, x]), st.t, (v) => { st.t = +v; go(false); });
-  history.replaceState(null, "", `#${st.g}/${st.mode}/${st.t}`);
+  history.replaceState(null, "", `#${st.g}/${st.mode}/${st.t}` + (st.sel ? `/${st.sel}` : ""));
   $(".bar a").href = `./#map/${st.g}/${st.mode}/${st.t}`;
 }
 
@@ -205,6 +222,7 @@ function loadModel() {
     cut.value = [14, 12, 23][st.g]; setCut();
     resetView();
     placeBosses();
+    if (st.sel) setTimeout(() => focusBoss(st.sel), 50);   // відкрито з вибраним босом — одразу до нього
   };
   if (cache[key]) return show(cache[key]);
   new GLTFLoader().load(`3d/${key}.glb?v=${MODEL_V}`, (gltf) => {
@@ -225,7 +243,17 @@ function loadModel() {
 // Позиція й поворот: data/bosses.json → place3d {pos: [X, Y] у метрах мапи, yaw: градуси} (виставляється вручну);
 // без place3d — точка появи з npcgen і поворот 0.
 const bossModelCache = {};
-function addBossModel(file, x, y, z, yawDeg, key, scale, ground, group = bossGroup, onSize = null) {
+// клік по об'єкту → мапа показує його в бічній панелі: {k: "boss", key} | {k: "obj", i} (D.hall) | {k: "mob", i} (D.mobs.l)
+function pick(info) {
+  if (EMBED && parent !== window) parent.postMessage({ xx3d: info }, location.origin);
+}
+function pickable(el, info) {
+  el.classList.add("pick");
+  el.dataset.pick = JSON.stringify(info);
+  el.addEventListener("pointerdown", (e) => e.stopPropagation());
+  el.addEventListener("click", (e) => { e.stopPropagation(); pick(info); });
+}
+function addBossModel(file, x, y, z, yawDeg, key, scale, ground, group = bossGroup, onSize = null, info = null) {
   // модель ставимо центром габаритів (по горизонталі) на точку і крутимо навколо нього: у деяких моделей (Змій)
   // початок координат файлу далеко від тіла — поворот навколо нього заносив модель у стіну
   const put = (src) => {
@@ -236,6 +264,7 @@ function addBossModel(file, x, y, z, yawDeg, key, scale, ground, group = bossGro
     const o = new THREE.Group();
     o.add(inner);
     o.position.set(x, y, z); o.scale.setScalar(scale || 1); o.rotation.y = (yawDeg || 0) * Math.PI / 180;
+    if (info) o.userData.pick = info;
     group.add(o);
     if (onSize) onSize((bb.max.y - bb.min.y) * (scale || 1));   // висота моделі — щоб поставити підпис над нею
   };
@@ -262,24 +291,33 @@ function placeMobs() {
   const key = `mobs${st.g}/${st.mode}/${st.t}`; mobGroup.userData.key = key;
   if (!model || !floorPx || !D.mobs) return;
   const ray = new THREE.Raycaster();
-  for (const [id, X, Y, H, yaw, mg, mm, mt] of D.mobs.l) {
-    if (!((mg === st.g && mm === st.mode && mt === st.t) || mg === -1)) continue;
+  D.mobs.l.forEach(([id, X, Y, H, yaw, mg, mm, mt], mi) => {
+    if (!((mg === st.g && mm === st.mode && mt === st.t) || mg === -1)) return;
+    const info = { k: "mob", i: mi };
     const t = D.mobs.t[id];
     const [x, y, z, miss] = groundAt(X, Y, ray, H);
-    if (miss > 30) continue;
+    if (miss > 30) return;
     const el = document.createElement("div"); el.className = "boss mob"; el.textContent = t.n;
+    pickable(el, info); el.dataset.mob = mi;
     const s = document.createElement("small"); s.textContent = `рів. ${t.lv}`; el.append(s);
     const obj = new CSS2DObject(el); obj.position.set(x, y + 2.6 * (t.s || 1), z);
-    if (t.m) addBossModel(t.m, x, y, z, yaw, key, t.s, true, mobGroup, (hgt) => obj.position.setY(y + hgt + 0.3));
+    if (t.m) addBossModel(t.m, x, y, z, yaw, key, t.s, true, mobGroup, (hgt) => obj.position.setY(y + hgt + 0.3), info);
     mobGroup.add(obj); mobLabels.push(obj);
-  }
+  });
 }
 const _cp = new THREE.Vector3();
+// підписи за відстанню до камери: моби — до 70 м, скрині — до 90 м, решта об'єктів — до 250 м (боси — завжди)
+const LOD_M = { chest: 90 };
 function mobLabelsLOD() {
   const on = $("#mobs").checked;
   for (const o of mobLabels) {
-    const near = on && o.getWorldPosition(_cp).distanceTo(camera.position) < 70;
-    o.visible = near;   // CSS2DRenderer сам ставить display за visible на кожному кадрі
+    o.visible = on && o.getWorldPosition(_cp).distanceTo(camera.position) < 70;   // CSS2DRenderer сам ставить display за visible
+  }
+  const hon = $("#hall").checked;
+  for (const o of hallGroup.children) {
+    if (!o.isCSS2DObject) continue;
+    const lim = LOD_M[o.userData.k] || 250, sel = o.element.classList.contains("sel");
+    o.visible = hon && (sel || o.getWorldPosition(_cp).distanceTo(camera.position) < lim);
   }
 }
 $("#mobs").onchange = (e) => { mobGroup.visible = e.target.checked; mobLabelsLOD(); };
@@ -287,7 +325,7 @@ $("#mobs").onchange = (e) => { mobGroup.visible = e.target.checked; mobLabelsLOD
 function placeBosses() {
   placeHall();
   placeMobs();
-  queueMicrotask(syncLabels);
+  queueMicrotask(() => { syncLabels(); if (curSel) markSel(curSel); });
   for (const o of [...bossGroup.children]) { bossGroup.remove(o); o.element?.remove(); }
   if (!model || !floorPx) return;
   const g = D.galleries[st.g], ray = new THREE.Raycaster(), seen = new Set();
@@ -301,8 +339,10 @@ function placeBosses() {
       if ([...seen].some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 15)) continue;
       seen.add(p);
       const [x, y, z] = groundAt(p[0], p[1], ray);
-      if (D.monsters[mid].mdl) addBossModel(D.monsters[mid].mdl, x, y, z, b.place3d?.yaw, placeKey, D.monsters[mid].ms);
-      const el = document.createElement("div"); el.className = "boss"; el.textContent = b.name;
+      const info = { k: "boss", key: b.key };
+      if (D.monsters[mid].mdl) addBossModel(D.monsters[mid].mdl, x, y, z, b.place3d?.yaw, placeKey, D.monsters[mid].ms, false, bossGroup, null, info);
+      const el = document.createElement("div"); el.className = "boss" + (st.sel === b.key ? " sel" : ""); el.textContent = b.name;
+      pickable(el, info); el.dataset.boss = b.key;
       const obj = new CSS2DObject(el); obj.position.set(x, y + 3, z);
       bossGroup.add(obj);
     }
@@ -339,16 +379,17 @@ function placeHall() {
   const key = `hall${st.g}/${st.mode}/${st.t}`; hallGroup.userData.key = key;
   if (!model || !floorPx || !D.hall) return;
   const ray = new THREE.Raycaster();
-  for (const h of D.hall) {
-    if (!objShown(h, st.g, st.mode, st.t)) continue;
+  D.hall.forEach((h, hi) => {
+    if (!objShown(h, st.g, st.mode, st.t)) return;
+    const info = { k: "obj", i: hi };
     const [x, y, z, miss] = groundAt(h.X, h.Y, ray, h.H);
-    if (miss > 30) continue;                             // не в моделі цієї галереї
+    if (miss > 30) return;                               // не в моделі цієї галереї
     // поворот у грі — за годинниковою стрілкою, якщо дивитись згори (перевірено воротами в діагональних коридорах)
-    if (h.m) addBossModel(h.m, x, y, z, -(h.rot || 0), key, h.s, true, hallGroup);
+    if (h.m) addBossModel(h.m, x, y, z, -(h.rot || 0), key, h.s, true, hallGroup, null, info);
     if (h.dome) {                                        // зелений купол пастки (у грі — ефект «传送丛林光环»)
       const dome = new THREE.Mesh(new THREE.SphereGeometry(5, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2),
         new THREE.MeshBasicMaterial({ color: 0x2ee66b, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
-      dome.position.set(x, y, z);
+      dome.position.set(x, y, z); dome.userData.pick = info;
       hallGroup.add(dome);
     }
     if (h.k === "portal" || h.k === "exit") {
@@ -356,20 +397,21 @@ function placeHall() {
       const disc = new THREE.Mesh(new THREE.CircleGeometry(3, 40),
         new THREE.MeshBasicMaterial({ color: 0x3fa0ff, transparent: true, opacity: open ? 0.75 : 0.35,
           blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-      disc.rotation.x = -Math.PI / 2; disc.position.set(x, y + 0.15, z);
+      disc.rotation.x = -Math.PI / 2; disc.position.set(x, y + 0.15, z); disc.userData.pick = info;
       hallGroup.add(disc);
     }
-    if (!h.n || h.k === "gate" || h.k === "trap") continue;
+    if (!h.n || h.k === "gate" || h.k === "trap") return;
     const el = document.createElement("div"); el.className = `boss h ${h.k}`;
+    pickable(el, info); el.dataset.obj = hi;
     el.textContent = h.g !== undefined && h.k === "portal" ? `${h.n}${h.g === st.g ? " — відкритий" : " — за воротами"}`
       : h.n;
     // під назвою дрібніше й тьмяніше: для скрині — що в ній, для решти — примітка
     const sub = h.k === "chest" ? (h.item ? D.items[h.item]?.n || "" : h.note) : h.k !== "portal" ? h.note : "";
     if (sub) { const s = document.createElement("small"); s.textContent = sub; el.append(s); }
     const obj = new CSS2DObject(el);
-    obj.position.set(x, y + (LABEL_H[h.k] || 2.6), z);
+    obj.position.set(x, y + (LABEL_H[h.k] || 2.6), z); obj.userData.k = h.k;
     hallGroup.add(obj);
-  }
+  });
 }
 // вимикачі шарів: CSS2DRenderer не дивиться на видимість батьківської групи, тож ховаємо підписи окремо (visible)
 function syncLabels() {
@@ -384,6 +426,51 @@ $("#bosses").onchange = syncLabels;
 $("#roofs").onchange = (e) => {
   for (const m of Object.values(cache)) m.traverse((o) => { if (o.userData.top) o.visible = e.target.checked; });
 };
+
+const pickRay = new THREE.Raycaster();
+let downAt = null;
+renderer.domElement.addEventListener("pointerdown", (e) => { downAt = e.button === 0 ? [e.clientX, e.clientY] : null; });
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  pickRay.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
+  const groups = [bossGroup, hallGroup, mobGroup].filter((g) => g.visible);
+  for (const hit of pickRay.intersectObjects(groups, true)) {
+    let o = hit.object;
+    while (o && !o.userData.pick) o = o.parent;
+    if (o) { pick(o.userData.pick); return; }
+  }
+});
+
+// вибране на мапі підсвічуємо; бос із адреси — камера до нього
+let curSel = null;
+function markSel(sel) {
+  curSel = sel;
+  for (const el of labels.domElement.querySelectorAll(".boss.sel")) el.classList.remove("sel");
+  if (!sel) return;
+  const css = sel.k === "boss" ? `[data-boss="${sel.key}"]` : sel.k === "obj" ? `[data-obj="${sel.i}"]` : `[data-mob="${sel.i}"]`;
+  for (const el of labels.domElement.querySelectorAll(".boss" + css)) el.classList.add("sel");
+}
+function focusBoss(key) {
+  for (const o of bossGroup.children) {
+    if (o.isCSS2DObject && o.element.dataset.boss === key) {
+      const d = new THREE.Vector3().subVectors(camera.position, controls.target);
+      controls.target.copy(o.position).y -= 3;
+      camera.position.copy(controls.target).add(d.setLength(Math.min(d.length(), 90)));
+      return;
+    }
+  }
+}
+window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin || !e.data || !("xx3dSel" in e.data)) return;
+  markSel(e.data.xx3dSel);
+});
+window.addEventListener("hashchange", () => {
+  const g0 = st.g, sel0 = st.sel;
+  readHash();
+  go(st.g !== g0);
+  if (st.sel && st.sel !== sel0) setTimeout(() => focusBoss(st.sel), 50);
+});
 
 go(true);
 renderer.setAnimationLoop(() => { controls.update(); mobLabelsLOD(); renderer.render(scene, camera); labels.render(scene, camera); });

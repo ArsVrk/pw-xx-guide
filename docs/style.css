@@ -344,3 +344,12 @@ svg.obj-lines line { stroke: #3fa0ff; stroke-width: 2; stroke-dasharray: 6 4; ve
 .mob.still { animation: none; }
 .mobtog { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; cursor: pointer; }
 .mobtog input { accent-color: var(--gold); }
+
+/* 3D у вікні мапи */
+.map-view iframe.map3d { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: none; background: #15120e; z-index: 6; }
+.map-view.v3d iframe.map3d { display: block; }
+.map-view.v3d .map-ctrl { display: none; }
+button.btn3d { font: inherit; background: none; color: var(--gold2); cursor: pointer; }
+.mob { cursor: pointer; }
+.mob.sel { background: #fff; width: 9px; height: 9px; box-shadow: 0 0 8px #fff; z-index: 3; }
+.gbar { cursor: pointer; }

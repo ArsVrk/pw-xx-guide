@@ -273,9 +273,19 @@
     if (c.g !== g) return o.k === "step" || (!c.mode && !c.t);   // інша галерея: лише безумовне (і стовпи вибору — усі)
     return (!c.mode || c.mode === mode) && (!c.t || c.t.includes(t));
   }
-  let selObj = null;   // вибраний об'єкт на мапі {i, hash}; скидається, щойно змінилась адреса
+  let selObj = null;   // вибраний об'єкт на мапі {k: "obj" | "mob", i, hash}; скидається, щойно змінилась адреса
+  const pickObj = (k, i) => { selObj = { k, i, hash: location.hash }; renderMap(); };
+  const back = () => h("p", {}, h("a", { onclick: () => { selObj = null; renderMap(); } }, "← назад"));
+  function mobPanel(i) {
+    const [id, , , , , mg, mm, mt] = D.mobs.l[i], t = D.mobs.t[id];
+    const same = D.mobs.l.filter((r) => D.mobs.t[r[0]].n === t.n && r[5] === mg && r[6] === mm && r[7] === mt).length;
+    const g = D.galleries[mg];
+    return [h("h3", {}, t.n), h("div", { class: "sub" }, g ? `${code(g, mt)} · ${mm === "solo" ? "соло" : "паті"} · рівень моба ${t.lv}` : `рівень ${t.lv}`),
+      h("p", {}, mg === -1 ? "Блукає завжди, незалежно від режиму й рівня." : `Звичайний моб. На цьому рівні таких: ${same}.`),
+      back()];
+  }
   function objPanel(o) {
-    return [h("h3", {}, o.n), o.note ? h("p", {}, o.note) : null,
+    return [h("h3", {}, o.n || (o.k === "gate" ? "Ворота" : "")), o.note ? h("p", {}, o.note) : null,
       o.k === "chest" && o.item ? [h("p", {}, "Дає матеріал (один):"), dropRow(o.item, null, { tag: o.num, onclick: () => go("#items/" + o.item) }),
         h("p", { class: "muted small" }, (o.zone ? `Місце випадкове — будь-де в зоні ~${o.zone}×${o.zone} м навколо позначки. ` : "") +
           "На кожному рівні — свій матеріал і своя кількість скринь.")] : null,
@@ -284,9 +294,32 @@
       o.c && o.c.mode ? h("p", { class: "muted small" }, `Лише в режимі «${o.c.mode === "solo" ? "соло" : "паті"}»` +
         (o.c.t ? `, рівень ${o.c.t.map((x) => `${o.c.g + 1}-${x + 1}`).join(", ")}` : "") + ".") : null,
       hallHash(o) ? h("p", {}, h("a", { onclick: () => go(hallHash(o)) }, o.k === "pillar" ? "Відкрити галерею на мапі" : "Відкрити крафт")) : null,
-      h("p", {}, h("a", { onclick: () => { selObj = null; renderMap(); } }, "← назад"))];
+      back()];
   }
 
+  // ---- 3D у вікні мапи ----
+  const is3d = () => store("xx.map3d") === "1";
+  let frame3d = null;
+  function show3d() {
+    const on = is3d();
+    $("#map-view").classList.toggle("v3d", on);
+    if (!on) return;
+    const hash = `#${st.mg}/${st.mm}/${st.mt}` + (st.sel ? `/${st.sel}` : "");
+    if (!frame3d) {
+      frame3d = h("iframe", { class: "map3d", title: "3D-модель галереї", src: `3d.html?embed${hash}` });
+      add($("#map-view"), frame3d);
+      frame3d.addEventListener("load", () => renderMap());   // після завантаження — передати вибране
+    } else if (frame3d.contentWindow && frame3d.contentWindow.location.hash !== hash) {
+      frame3d.contentWindow.location.hash = hash;
+    }
+  }
+  // клік по об'єкту в 3D → та сама панель, що й на мапі
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin || !e.data || !e.data.xx3d) return;
+    const p = e.data.xx3d;
+    if (p.k === "boss") go(mapHash(st.mg, st.mm, st.mt, p.key));
+    else pickObj(p.k, p.i);
+  });
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
   function renderMap() {
     if (selObj && selObj.hash !== location.hash) selObj = null;
@@ -295,7 +328,13 @@
     seg($("#map-gal"), [["all", "Уся мапа"], ...D.galleries.map((x, i) => [i, x.name, `«${x.title}» — ${x.area}`])],
       st.mg === null ? "all" : st.mg, (v) => go(v === "all" ? "#map" : mapHash(v, st.mm, st.mt)));
     const ms = $("#map-mode"), ts = $("#map-tier");
-    document.querySelector(".btn3d").href = `3d.html#${st.mg ?? 0}/${st.mm}/${st.mt ?? 2}`;
+    // 2D / 3D в одному вікні: 3D — сторінка 3d.html?embed у рамці поверх мапи; галерею, режим і рівень обирає мапа
+    const b3 = $("#map-3d");
+    if (!b3.dataset.on) { b3.dataset.on = 1; b3.onclick = () => { store("xx.map3d", is3d() ? "0" : "1"); renderMap(); }; }
+    if (is3d() && (st.mg === null || st.mt === null)) { go(mapHash(st.mg ?? 0, st.mm, st.mt ?? 2)); return; }
+    b3.textContent = is3d() ? "2D" : "3D";
+    b3.title = is3d() ? "Плоска мапа" : "Об'ємна модель галереї";
+    show3d();
     ms.hidden = ts.hidden = !g;
     if (g) {
       seg(ms, [["solo", "Соло"], ["party", "Паті"]], st.mm, (v) => go(mapHash(st.mg, v, st.mt, st.sel)));
@@ -337,16 +376,16 @@
         if (!objShown(o, st.mg, st.mm, st.mt)) return;
         const pos = `left:${o.X / 10.24}%;top:${o.Y / 10.24}%`;
         if (o.k === "gate") {
-          add(pins, h("div", { class: "gbar", title: "Ворота" + (o.note ? ` — ${o.note}` : ""),
+          add(pins, h("div", { class: "gbar", title: "Ворота" + (o.note ? ` — ${o.note}` : ""), onclick: () => pickObj("obj", i),
             style: `${pos};width:${14.1 / 10.24}%;transform:translate(-50%,-50%) rotate(${o.rot || 0}deg)` }));
           return;
         }
         if (o.k === "messenger") return;
-        const sel = selObj && selObj.i === i;
+        const sel = selObj && selObj.k === "obj" && selObj.i === i;
         const tip = o.k === "chest" && o.item ? `${o.n}: ${item(o.item).n} (${o.num})` : o.n + (o.note ? ` — ${o.note}` : "");
         add(pins, h("div", {
           class: `pin hall ${o.k}` + (sel ? " sel" : "") + (still ? " still" : ""), title: tip,
-          style: pos, onclick: () => { selObj = { i, hash: location.hash }; renderMap(); },
+          style: pos, onclick: () => pickObj("obj", i),
         }));
         if (sel && o.to) {
           const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
@@ -361,11 +400,12 @@
     const mobT = $("#map-mobs");
     if (!mobT.dataset.on) { mobT.dataset.on = 1; mobT.checked = store("xx.mapMobs") !== "0"; mobT.onchange = () => { store("xx.mapMobs", mobT.checked ? "1" : "0"); renderMap(); }; }
     if (D.mobs && showBosses && mobT.checked) {
-      for (const [id, X, Y, , , mg, mm, mt] of D.mobs.l) {
-        if (!((mg === st.mg && mm === st.mm && mt === st.mt) || mg === -1)) continue;
-        const t = D.mobs.t[id];
-        add(pins, h("div", { class: "mob" + (still ? " still" : ""), title: `${t.n} (рів. ${t.lv})`, style: `left:${X / 10.24}%;top:${Y / 10.24}%` }));
-      }
+      D.mobs.l.forEach(([id, X, Y, , , mg, mm, mt], i) => {
+        if (!((mg === st.mg && mm === st.mm && mt === st.mt) || mg === -1)) return;
+        const t = D.mobs.t[id], sel = selObj && selObj.k === "mob" && selObj.i === i;
+        add(pins, h("div", { class: "mob" + (sel ? " sel" : "") + (still ? " still" : ""), title: `${t.n} (рів. ${t.lv})`,
+          style: `left:${X / 10.24}%;top:${Y / 10.24}%`, onclick: () => pickObj("mob", i) }));
+      });
     }
 
     // вибраний бос поза видимою частиною мапи — плавно центруємо на ньому
@@ -381,7 +421,8 @@
       }
     }
     const panel = $("#map-panel");
-    if (selObj) { put(panel, objPanel(D.hall[selObj.i])); return; }
+    if (frame3d) frame3d.contentWindow.postMessage({ xx3dSel: selObj ? { k: selObj.k, i: selObj.i } : null }, location.origin);
+    if (selObj) { put(panel, selObj.k === "mob" ? mobPanel(selObj.i) : objPanel(D.hall[selObj.i])); return; }
     if (!g) {
       put(panel, h("h3", {}, "Храм сутінок"), h("p", {}, "Три галереї — три частини карти. Обери галерею зверху — мапа наблизиться до неї."),
         D.galleries.map((x, i) => h("div", { class: "drop", onclick: () => go(mapHash(i, st.mm, null)) },
