@@ -370,3 +370,6 @@ button.btn3d { font: inherit; background: none; color: var(--gold2); cursor: poi
 .q-talk p { margin: 4px 0; line-height: 1.4; }
 .q-th { color: var(--gold); font-size: 12px; margin-top: 6px; }
 .mob.need { background: #ffd34d; width: 9px; height: 9px; box-shadow: 0 0 0 2px #000a, 0 0 10px #ffd34d; z-index: 2; }
+.dtab tr.pick { cursor: pointer; }
+.dtab tr.pick:hover td { background: var(--bg2); }
+a.backmap { cursor: pointer; color: var(--gold2); font-weight: 600; }

@@ -76,6 +76,19 @@
     const at = CELL[tid];
     return h("a", { onclick: () => at && go(`#craft/${at.ki}/${at.ti}/${at.ci}`) }, item(tid).n);
   };
+  // предмет → звичайні моби, з яких падає: [{n, g, mode, t, c}], найбільший шанс першим
+  const MOBSRC = {};
+  if (D.mobs) {
+    const seen = new Set();
+    for (const [id, , , , , g, mode, t] of D.mobs.l) {
+      const key = `${id}/${g}/${mode}/${t}`;
+      if (g < 0 || seen.has(key)) continue;
+      seen.add(key);
+      for (const d of D.mobs.t[id].d || []) (MOBSRC[d.id] = MOBSRC[d.id] || []).push({ n: D.mobs.t[id].n, g, mode, t, c: d.c });
+    }
+    for (const k in MOBSRC) MOBSRC[k].sort((a, b) => b.c - a.c);
+  }
+  const mobSrc = (id) => MOBSRC[id] || [];
   const isCommon = (id) => (SRC[id] || []).some((x) => x.mob);
 
   const srcLabel = (s) => `${s.mob ? "Звичайні моби" : s.b.name} · ${code(D.galleries[s.gi], s.tier)} ${SRC_MODE[s.mode]}`;
@@ -247,9 +260,10 @@
     const k = m.dn.findIndex((x) => x > 0.999), top = m.dn.reduce((a, p, i) => (p > 0.0005 ? i : a), 0);
     return `${m.dt} × ${k >= 0 ? k : "0–" + top} предм.`;
   };
-  const dropTable = (list, dim, compact) => h("table", { class: "dtab" + (compact ? " compact" : "") },
+  const dropTable = (list, dim, compact, onPick = null) => h("table", { class: "dtab" + (compact ? " compact" : "") },
     compact ? null : h("tr", {}, h("th", {}, "Предмет"), h("th", {}, "у слоті"), h("th", {}, "за вбивство")),
-    list.map((d) => h("tr", { class: dim ? "dim" : "", onclick: dim ? null : () => go("#items/" + d.id) },
+    list.map((d) => h("tr", { class: (dim ? "dim" : "") + (onPick ? " pick" : ""),
+        onclick: onPick ? () => onPick(d.id) : dim ? null : () => go("#items/" + d.id) },
       h("td", {}, h("div", { class: "tn" }, icon(d.id), nameEl(d.id))), h("td", { class: "num" }, fmt(d.p)),
       h("td", { class: "num " + chCls(d.c) }, fmt(d.c)))));
 
@@ -284,8 +298,8 @@
       h("p", {}, mg === -1 ? "Блукає завжди, незалежно від режиму й рівня." : `Звичайний моб. На цьому рівні таких: ${same}.`),
       t.d && t.d.length ? [dropInfo(t),
         (() => { const main = t.d.filter((d) => d.craft && !isCommon(d.id)), other = t.d.filter((d) => !d.craft || isCommon(d.id));
-          return [main.length ? [h("h4", {}, "Матеріали для крафту"), dropTable(main, false)] : null,
-            other.length ? [h("h4", {}, main.length ? "Інший дроп" : "Дроп"), dropTable(other, !main.length ? false : true)] : null]; })()]
+          return [main.length ? [h("h4", {}, "Матеріали для крафту"), dropTable(main, false, false, pickItem)] : null,
+            other.length ? [h("h4", {}, main.length ? "Інший дроп" : "Дроп"), dropTable(other, !!main.length, false, pickItem)] : null]; })()]
         : h("p", { class: "muted" }, "Дропу немає."),
       questList(questsWithMob(new Set(D.mobs.l.filter((r) => D.mobs.t[r[0]].n === t.n).map((r) => r[0]))), "Потрібен у квестах"),
       back()];
@@ -307,7 +321,7 @@
     const i = D.mobs ? D.mobs.l.findIndex((r) => r[0] === k.mob && (r[5] === st.mg && r[6] === st.mm && r[7] === st.mt)) : -1;
     return i >= 0 ? h("a", { onclick: () => pickObj("mob", i) }, k.mn) : h("b", {}, k.mn);
   }
-  const itemLink = (id, nm) => D.items[id] ? h("a", { onclick: () => go("#items/" + id) }, nameEl(id)) : h("b", {}, nm);
+  const itemLink = (id, nm) => D.items[id] ? h("a", { onclick: () => pickItem(id) }, nameEl(id)) : h("b", {}, nm);
   const pct = (p) => `${String(+(p * 100).toFixed(1)).replace(".", ",")}%`;
   function qNeeds(o) {
     const rows = [];
@@ -316,7 +330,7 @@
         ? h("li", {}, "Здобути ", itemLink(k.item, k.in), ` ×${k.ic} з `, mobLink(k), k.p < 1 ? h("span", { class: "muted" }, ` (падає з шансом ${pct(k.p)})`) : null)
         : h("li", {}, "Убити ", mobLink(k), k.n ? ` ×${k.n}` : ""));
     }
-    for (const it of o.items || []) rows.push(h("li", {}, "Принести ", itemLink(it.id, it.nm), ` ×${it.n}`));
+    for (const it of o.items || []) rows.push(h("li", {}, "Принести ", itemLink(it.id, it.nm), ` ×${it.n}`, srcInline(it.id)));
     for (const it of o.prem || []) rows.push(h("li", { class: "muted" }, "Щоб узяти, мати ", itemLink(it.id, it.nm), ` ×${it.n}`));
     if (o.m === 3 && o.to) rows.push(h("li", {}, "Поговорити з ", npcLink(o.to)));
     if (o.to && o.m !== 3 && !o.sub) rows.push(h("li", { class: "muted" }, "Здати: ", npcLink(o.to)));
@@ -363,6 +377,48 @@
   const questList = (ids, title) => ids && ids.length ? [h("h4", {}, title),
     ids.map((id) => h("div", { class: "q-row" }, h("a", { onclick: () => pickObj("quest", id) }, qName(Q.q[id])),
       Q.q[id].giver ? h("span", { class: "muted small" }, ` — ${Q.npc[Q.q[id].giver] || ""}`) : null))] : null;
+
+  // хто на рівні (галерея g, режим, рівень t) дропає предмет: боси й звичайні моби, найбільший шанс за вбивство
+  function tierSources(id, g = st.mg, mode = st.mm, t = st.mt) {
+    const out = [];
+    if (g === null || t === null) return out;
+    for (const b of D.galleries[g].bosses) {
+      const mid = ((mode === "solo" ? b.solo : b.party) || [])[t];
+      const d = mid != null && D.monsters[mid] ? D.monsters[mid].d.find((x) => x.id === id) : null;
+      if (d) out.push({ boss: b, mid, c: d.c });
+    }
+    const seen = {};
+    if (D.mobs) D.mobs.l.forEach((r, i) => {
+      if (!(r[5] === g && r[6] === mode && r[7] === t)) return;
+      const mt = D.mobs.t[r[0]], d = (mt.d || []).find((x) => x.id === id);
+      if (!d) return;
+      const s = seen[mt.n] || (seen[mt.n] = { mob: mt.n, i, ids: new Set(), c: 0, n: 0 });
+      s.ids.add(r[0]); s.n++; s.c = Math.max(s.c, d.c);
+    });
+    return out.concat(Object.values(seen)).sort((a, b) => b.c - a.c);
+  }
+  const srcLink = (s) => s.boss ? h("a", { onclick: () => go(mapHash(st.mg, st.mm, st.mt, s.boss.key)) }, s.boss.name)
+    : h("a", { onclick: () => pickObj("mob", s.i) }, s.mob);
+  const srcInline = (id) => {
+    const s = tierSources(id);
+    return s.length ? h("div", { class: "muted small" }, "Падає тут з: ", s.slice(0, 4).map((x, j) => [j ? ", " : "", srcLink(x), ` (${fmt(x.c)})`]),
+      s.length > 4 ? ` і ще ${s.length - 4}` : "") : null;
+  };
+  function itemMapPanel(id) {
+    const s = tierSources(id);
+    return [h("div", { class: "title-row" }, icon(id, "big"), h("h3", {}, nameEl(id))),
+      st.mt !== null ? h("div", { class: "sub" }, `${code(D.galleries[st.mg], st.mt)} · ${st.mm === "solo" ? "соло" : "паті"}`) : null,
+      h("h4", {}, "Падає на цьому рівні"),
+      s.length ? h("table", { class: "dtab" }, h("tr", {}, h("th", {}, "З кого"), h("th", {}, "за вбивство")),
+        s.map((x) => h("tr", {}, h("td", {}, srcLink(x), x.n > 1 ? h("span", { class: "muted small" }, ` ×${x.n} на рівні`) : null),
+          h("td", { class: "num " + chCls(x.c) }, fmt(x.c)))))
+        : h("p", { class: "muted" }, "На цьому рівні не падає."),
+      h("p", { class: "muted small" }, "Моби, з яких падає, підсвічені на мапі."),
+      questList(Object.keys(Q.q).filter((k) => qHas(Q.q[k], (o) => (o.items || []).some((x) => x.id === id) || (o.kill || []).some((x) => x.item === id))).map(Number), "Потрібен у квестах"),
+      h("p", {}, h("a", { onclick: () => go("#items/" + id) }, "Відкрити в «Матеріалах»")),
+      back()];
+  }
+  const pickItem = (id) => pickObj("item", id);
 
   function objPanel(o) {
     const qs = o.id ? questsOfNpc(o.id) : [];
@@ -481,7 +537,8 @@
     // звичайні моби вибраного рівня (data/mobs.json): дрібні точки, назва й рівень — у підказці
     const mobT = $("#map-mobs");
     if (!mobT.dataset.on) { mobT.dataset.on = 1; mobT.checked = store("xx.mapMobs") !== "0"; mobT.onchange = () => { store("xx.mapMobs", mobT.checked ? "1" : "0"); renderMap(); }; }
-    const need = selObj && selObj.k === "quest" && Q.q[selObj.i] ? questMobs(Q.q[selObj.i]) : new Set();
+    const need = selObj && selObj.k === "quest" && Q.q[selObj.i] ? questMobs(Q.q[selObj.i])
+      : selObj && selObj.k === "item" ? new Set(tierSources(selObj.i).flatMap((s) => s.boss ? [s.mid] : [...s.ids])) : new Set();
     if (D.mobs && showBosses && (mobT.checked || need.size)) {
       D.mobs.l.forEach(([id, X, Y, , , mg, mm, mt], i) => {
         if (!((mg === st.mg && mm === st.mm && mt === st.mt) || mg === -1)) return;
@@ -506,7 +563,8 @@
     const panel = $("#map-panel");
     if (frame3d) frame3d.contentWindow.postMessage({ xx3dSel: selObj ? { k: selObj.k, i: selObj.i } : null, need: [...need] }, location.origin);
     if (selObj) {
-      put(panel, selObj.k === "mob" ? mobPanel(selObj.i) : selObj.k === "quest" ? questPanel(selObj.i) : objPanel(D.hall[selObj.i]));
+      put(panel, selObj.k === "mob" ? mobPanel(selObj.i) : selObj.k === "quest" ? questPanel(selObj.i)
+        : selObj.k === "item" ? itemMapPanel(selObj.i) : objPanel(D.hall[selObj.i]));
       return;
     }
     if (!g) {
@@ -543,8 +601,8 @@
       h("span", { class: "arch" }, ` · у грі «${m.n}»`)),
       b.note ? h("div", { class: "note" }, b.note) : null,
       dropInfo(m),
-      h("h4", {}, "Матеріали для крафту"), main.length ? dropTable(main, false) : h("p", { class: "muted" }, "Немає."),
-      other.length ? [h("h4", {}, "Інший дроп"), dropTable(other, true)] : null,
+      h("h4", {}, "Матеріали для крафту"), main.length ? dropTable(main, false, false, pickItem) : h("p", { class: "muted" }, "Немає."),
+      other.length ? [h("h4", {}, "Інший дроп"), dropTable(other, true, false, pickItem)] : null,
       questList(questsWithMob(new Set(mapRecs(b))), "Потрібен у квестах"),
       h("p", {}, h("a", { onclick: () => go(mapHash(st.mg, st.mm, st.mt)) }, "← назад")));
   }
@@ -793,6 +851,7 @@
     const s = SRC[id] || [];
     put(panel,
       h("button", { class: "close", title: "Закрити", onclick: () => go("#items") }, "×"),
+      lastMap ? h("p", {}, h("a", { class: "backmap", onclick: () => { selObj = lastMap.sel; go(lastMap.hash); } }, "← Повернутись на мапу")) : null,
       h("div", { class: "title-row" }, icon(id, "big"), h("h3", {}, nameEl(id))),
       h("h4", {}, "Де взяти"),
       id === POLY ? h("p", {}, NOTES.poly)
@@ -800,7 +859,10 @@
           ? h("p", {}, "Розбери: ", D.spirit_from[id].map((x, i) => [i ? ", " : "", craftLink(x)])) : null]
           : s.length ? s.map((x) => h("div", { class: "drop", onclick: () => go(srcHash(x)) },
             h("span", { class: "nm" }, srcLabel(x)), h("span", { class: chCls(x.c) }, fmt(x.c))))
-            : h("p", { class: "muted" }, "Невідомо."),
+            : mobSrc(id).length ? null : h("p", { class: "muted" }, "Невідомо."),
+      mobSrc(id).length ? [h("h4", {}, "Падає зі звичайних мобів"), mobSrc(id).slice(0, 12).map((x) => h("div", { class: "drop",
+        onclick: () => go(mapHash(x.g, x.mode, x.t)) }, h("span", { class: "nm" }, `${x.n} · ${code(D.galleries[x.g], x.t)} ${x.mode === "solo" ? "соло" : "паті"}`),
+        h("span", { class: chCls(x.c) }, fmt(x.c))))] : null,
       h("h4", {}, `Потрібен у рецептах (${uses.length})`),
       uses.map((u) => {
         const c = D.crafts[u.ki].tabs[u.ti].cells[u.ci];
@@ -816,13 +878,19 @@
   });
 
   /* ---------- маршрути ---------- */
+  let lastMap = null, prevHash = location.hash;
   function route() {
+    // пішли з мапи на іншу вкладку — запам'ятати, куди повертатись (адреса й вибране в панелі)
+    if (prevHash.startsWith("#map") && !location.hash.startsWith("#map")) lastMap = { hash: prevHash, sel: selObj && { ...selObj, hash: prevHash } };
+    prevHash = location.hash;
     const [page, ...a] = (location.hash.slice(1) || "start").split("/");
     const n = (v, d) => (v === undefined || v === "" || isNaN(+v) ? d : +v);
     let name = ["start", "map", "craft", "items"].includes(page) ? page : page === "bosses" ? "items" : "start";
     if (page === "bosses") { st.ig = +a[0] || 0; a.length = 0; }  // стара вкладка «Боси й дроп» → таблиця матеріалів
     document.querySelectorAll(".page").forEach((p) => p.classList.toggle("on", p.id === "page-" + name));
-    document.querySelectorAll("#tabs a").forEach((t) => t.classList.toggle("on", t.getAttribute("href") === "#" + name));
+    document.querySelectorAll("#tabs a").forEach((t) => t.classList.toggle("on", t.getAttribute("href").split("/")[0] === "#" + name));
+    const mapTab = document.querySelector('#tabs a[href^="#map"]');
+    if (name === "map") mapTab.setAttribute("href", location.hash.split("/").slice(0, 4).join("/") || "#map");
     if (name === "map") {
       st.mg = n(a[0], null);
       st.mm = a[1] === "solo" || a[1] === "party" ? a[1] : st.mm === "solo" ? "solo" : "party";
