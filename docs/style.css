@@ -339,3 +339,8 @@ svg.obj-lines line { stroke: #3fa0ff; stroke-width: 2; stroke-dasharray: 6 4; ve
 .pin.hall.chest { width: 8px; height: 8px; background: #b5793a; box-shadow: 0 0 0 1px #000a, 0 0 5px #ffb14a; }
 .pin.hall.trap { width: 8px; height: 8px; border-radius: 50%; background: #2ee66b; box-shadow: 0 0 0 1px #000a, 0 0 8px #2ee66b; }
 .czone { position: absolute; transform: translate(-50%, -50%); border: calc(1px / var(--k)) dashed #ffb14a; background: #ffb14a1f; pointer-events: none; }
+.mob { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: #c0392b; border: 1px solid #000a;
+  transform: translate(-50%, -50%) scale(calc(1 / var(--k))); animation: pin-in .45s both; cursor: default; }
+.mob.still { animation: none; }
+.mobtog { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; cursor: pointer; }
+.mobtog input { accent-color: var(--gold); }

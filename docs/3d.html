@@ -29,6 +29,9 @@
   .boss.h::before { background: #e0b45c; }
   .boss.h.portal::before, .boss.h.exit::before { background: #3fa0ff; }
   .boss.h.chest::before { background: #b5793a; }
+  .boss.mob { font-weight: 500; font-size: 11px; color: #f1d2c9; }
+  .boss.mob::before { width: 7px; height: 7px; margin-top: -3.5px; background: #c0392b; border-width: 1px; }
+  .boss.mob small { display: block; font-weight: 400; color: #b3a891; font-size: 10px; }
   .boss.h small { display: block; font-weight: 400; color: #b3a891; font-size: 11px; }
 </style>
 </head>
@@ -41,6 +44,7 @@
   <label>Стіни до <input type="range" id="cut" min="1" max="80" step="0.5" value="30"> <span id="cutv"></span></label>
   <label><input type="checkbox" id="roofs"> Стелі й дахи</label>
   <label><input type="checkbox" id="bosses" checked> Боси</label>
+  <label><input type="checkbox" id="mobs" checked> Моби</label>
   <label><input type="checkbox" id="hall" checked> NPC, ворота, скрині, пастки</label>
   <button class="btn" id="reset">Скинути вигляд</button>
 </div>
@@ -48,7 +52,7 @@
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=25"></script>
+<script src="data.js?v=26"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -62,7 +66,7 @@ import { MapControls } from "three/addons/controls/MapControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
 const D = window.DATA;
-const MODEL_V = 19;   // версія файлів моделей (кеш браузера)
+const MODEL_V = 20;   // версія файлів моделей (кеш браузера)
 const $ = (s) => document.querySelector(s);
 
 // стан: галерея (0…2), режим, рівень — з адреси #g/mode/tier, як на мапі
@@ -221,7 +225,7 @@ function loadModel() {
 // Позиція й поворот: data/bosses.json → place3d {pos: [X, Y] у метрах мапи, yaw: градуси} (виставляється вручну);
 // без place3d — точка появи з npcgen і поворот 0.
 const bossModelCache = {};
-function addBossModel(file, x, y, z, yawDeg, key, scale, ground, group = bossGroup) {
+function addBossModel(file, x, y, z, yawDeg, key, scale, ground, group = bossGroup, onSize = null) {
   // модель ставимо центром габаритів (по горизонталі) на точку і крутимо навколо нього: у деяких моделей (Змій)
   // початок координат файлу далеко від тіла — поворот навколо нього заносив модель у стіну
   const put = (src) => {
@@ -233,6 +237,7 @@ function addBossModel(file, x, y, z, yawDeg, key, scale, ground, group = bossGro
     o.add(inner);
     o.position.set(x, y, z); o.scale.setScalar(scale || 1); o.rotation.y = (yawDeg || 0) * Math.PI / 180;
     group.add(o);
+    if (onSize) onSize((bb.max.y - bb.min.y) * (scale || 1));   // висота моделі — щоб поставити підпис над нею
   };
   const c = bossModelCache[file];
   if (c instanceof THREE.Object3D) return put(c);
@@ -246,8 +251,43 @@ function addBossModel(file, x, y, z, yawDeg, key, scale, ground, group = bossGro
 }
 
 // мітки босів обраної галереї / режиму / рівня; висота — точка перетину променя, найближча до підлоги
+// звичайні моби рівня (data/mobs.json ← tools/export_hall.py): модель на точці появи, поворот з npcgen;
+// підпис видно лише зблизька (до 70 м від камери), щоб не захаращувати
+const mobGroup = new THREE.Group();
+scene.add(mobGroup);
+const mobLabels = [];
+function placeMobs() {
+  for (const o of [...mobGroup.children]) { mobGroup.remove(o); o.element?.remove(); }
+  mobLabels.length = 0;
+  const key = `mobs${st.g}/${st.mode}/${st.t}`; mobGroup.userData.key = key;
+  if (!model || !floorPx || !D.mobs) return;
+  const ray = new THREE.Raycaster();
+  for (const [id, X, Y, H, yaw, mg, mm, mt] of D.mobs.l) {
+    if (!((mg === st.g && mm === st.mode && mt === st.t) || mg === -1)) continue;
+    const t = D.mobs.t[id];
+    const [x, y, z, miss] = groundAt(X, Y, ray, H);
+    if (miss > 30) continue;
+    const el = document.createElement("div"); el.className = "boss mob"; el.textContent = t.n;
+    const s = document.createElement("small"); s.textContent = `рів. ${t.lv}`; el.append(s);
+    const obj = new CSS2DObject(el); obj.position.set(x, y + 2.6 * (t.s || 1), z);
+    if (t.m) addBossModel(t.m, x, y, z, yaw, key, t.s, true, mobGroup, (hgt) => obj.position.setY(y + hgt + 0.3));
+    mobGroup.add(obj); mobLabels.push(obj);
+  }
+}
+const _cp = new THREE.Vector3();
+function mobLabelsLOD() {
+  const on = $("#mobs").checked;
+  for (const o of mobLabels) {
+    const near = on && o.getWorldPosition(_cp).distanceTo(camera.position) < 70;
+    o.visible = near;   // CSS2DRenderer сам ставить display за visible на кожному кадрі
+  }
+}
+$("#mobs").onchange = (e) => { mobGroup.visible = e.target.checked; mobLabelsLOD(); };
+
 function placeBosses() {
   placeHall();
+  placeMobs();
+  queueMicrotask(syncLabels);
   for (const o of [...bossGroup.children]) { bossGroup.remove(o); o.element?.remove(); }
   if (!model || !floorPx) return;
   const g = D.galleries[st.g], ray = new THREE.Raycaster(), seen = new Set();
@@ -263,7 +303,6 @@ function placeBosses() {
       const [x, y, z] = groundAt(p[0], p[1], ray);
       if (D.monsters[mid].mdl) addBossModel(D.monsters[mid].mdl, x, y, z, b.place3d?.yaw, placeKey, D.monsters[mid].ms);
       const el = document.createElement("div"); el.className = "boss"; el.textContent = b.name;
-      if (!$("#bosses").checked) el.style.display = "none";
       const obj = new CSS2DObject(el); obj.position.set(x, y + 3, z);
       bossGroup.add(obj);
     }
@@ -322,7 +361,6 @@ function placeHall() {
     }
     if (!h.n || h.k === "gate" || h.k === "trap") continue;
     const el = document.createElement("div"); el.className = `boss h ${h.k}`;
-    if (!$("#hall").checked) el.style.display = "none";
     el.textContent = h.g !== undefined && h.k === "portal" ? `${h.n}${h.g === st.g ? " — відкритий" : " — за воротами"}`
       : h.n;
     // під назвою дрібніше й тьмяніше: для скрині — що в ній, для решти — примітка
@@ -333,15 +371,22 @@ function placeHall() {
     hallGroup.add(obj);
   }
 }
-$("#hall").onchange = (e) => { hallGroup.visible = e.target.checked; hallGroup.children.forEach((o) => { if (o.element) o.element.style.display = e.target.checked ? "" : "none"; }); };
-$("#bosses").onchange = (e) => { bossGroup.visible = e.target.checked; bossGroup.children.forEach((o) => { if (o.element) o.element.style.display = e.target.checked ? "" : "none"; }); };
+// вимикачі шарів: CSS2DRenderer не дивиться на видимість батьківської групи, тож ховаємо підписи окремо (visible)
+function syncLabels() {
+  for (const [g, id] of [[hallGroup, "#hall"], [bossGroup, "#bosses"]]) {
+    g.visible = $(id).checked;
+    for (const o of g.children) if (o.isCSS2DObject) o.visible = g.visible;
+  }
+}
+$("#hall").onchange = syncLabels;
+$("#bosses").onchange = syncLabels;
 // стелі й дахи (горизонтальне вище підлоги на 4+ м) — за замовчуванням сховані, щоб бачити всі поверхи одразу
 $("#roofs").onchange = (e) => {
   for (const m of Object.values(cache)) m.traverse((o) => { if (o.userData.top) o.visible = e.target.checked; });
 };
 
 go(true);
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); labels.render(scene, camera); });
+renderer.setAnimationLoop(() => { controls.update(); mobLabelsLOD(); renderer.render(scene, camera); labels.render(scene, camera); });
 window.__3d = { scene, camera, renderer, controls, THREE, get model() { return model; } };  // для налагодження
 </script>
 </body>

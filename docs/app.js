@@ -287,6 +287,7 @@
       h("p", {}, h("a", { onclick: () => { selObj = null; renderMap(); } }, "← назад"))];
   }
 
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
   function renderMap() {
     if (selObj && selObj.hash !== location.hash) selObj = null;
     if (!labelsBuilt) { buildLabels(); setupMapControls(); }
@@ -354,6 +355,17 @@
           add(pins, h("div", { class: "pin hall dest", title: "Куди веде телепорт", style: `left:${o.to[0] / 10.24}%;top:${o.to[1] / 10.24}%` }));
         }
       });
+    }
+
+    // звичайні моби вибраного рівня (data/mobs.json): дрібні точки, назва й рівень — у підказці
+    const mobT = $("#map-mobs");
+    if (!mobT.dataset.on) { mobT.dataset.on = 1; mobT.checked = store("xx.mapMobs") !== "0"; mobT.onchange = () => { store("xx.mapMobs", mobT.checked ? "1" : "0"); renderMap(); }; }
+    if (D.mobs && showBosses && mobT.checked) {
+      for (const [id, X, Y, , , mg, mm, mt] of D.mobs.l) {
+        if (!((mg === st.mg && mm === st.mm && mt === st.mt) || mg === -1)) continue;
+        const t = D.mobs.t[id];
+        add(pins, h("div", { class: "mob" + (still ? " still" : ""), title: `${t.n} (рів. ${t.lv})`, style: `left:${X / 10.24}%;top:${Y / 10.24}%` }));
+      }
     }
 
     // вибраний бос поза видимою частиною мапи — плавно центруємо на ньому
