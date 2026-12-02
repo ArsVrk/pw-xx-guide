@@ -75,9 +75,11 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MapControls } from "three/addons/controls/MapControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { clone as skClone } from "three/addons/utils/SkeletonUtils.js";
+import { fxReady, fxMap, fxStart, fxUpdate } from "./3d/fx.js?v=3";   // ефекти вмінь (tools/export_fx.py)
+fxReady();
 
 const D = window.DATA;
-const MODEL_V = 21;   // версія файлів моделей (кеш браузера)
+const MODEL_V = 22;   // версія файлів моделей (кеш браузера)
 const $ = (s) => document.querySelector(s);
 
 // стан: галерея (0…2), режим, рівень — з адреси #g/mode/tier, як на мапі
@@ -267,6 +269,9 @@ function playFamily(o, fam) {
   let k = 0;
   const step = () => {
     const a = mixer.clipAction(seq[k]); a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = fam === "смерть"; a.play();
+    // ефекти цієї фази дії (з .ecm моделі: який .gfx, на якому гачку, з якої мілісекунди)
+    const m = fxMap(o.userData.file), evs = m && m.acts && m.acts[seq[k].name];
+    if (evs) for (const ev of evs) fxStart(o.userData.inner, ev);
   };
   o.userData.onFin = () => {
     k++;
@@ -311,6 +316,11 @@ function addBossModel(file, x, y, z, yawDeg, key, scale, ground, group = bossGro
     if (info) o.userData.pick = info;
     if (mixer) { Object.assign(o.userData, { mixer, idle, anims }); animated.add(o); }
     group.add(o);
+    if (mixer) {
+      Object.assign(o.userData, { file, inner });
+      // постійні ефекти моделі (світіння, вогонь на лапах…) — на гачках, по колу
+      fxReady().then(() => { const m = fxMap(file); if (m && o.parent) for (const ev of m.always || []) fxStart(inner, ev, true); });
+    }
     if (mixer && info && info.k === "boss" && EMBED && parent !== window)   // мапі — які дії є в боса (кнопки в картці)
       parent.postMessage({ xx3dClips: { key: info.key, fam: families(anims) } }, location.origin);
     if (onSize) onSize((bb.max.y - bb.min.y) * (scale || 1), o);   // висота моделі — щоб поставити підпис над нею
@@ -611,6 +621,7 @@ const clock = new THREE.Clock(), _ap = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
   controls.update(); mobLabelsLOD();
+  fxUpdate(dt);
   if ($("#anim").checked) for (const o of animated) {
     if (!o.parent) { animated.delete(o); continue; }
     // рухаємо лише тих, хто ближче до камери (боси — далі) і видимий: слабкому ноутбуку легше
