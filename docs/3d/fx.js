@@ -3,7 +3,7 @@
 // (позиція, колір, масштаб). Світло, звук, моделі, шлейфи й блискавки — не відтворюємо (шлейф/блискавка — сяйвом).
 import * as THREE from "three";
 
-const V = 6;
+const V = 10;
 let FX = null, MAP = null, loading = null;
 export function fxReady() {
   if (!loading) loading = Promise.all([
@@ -59,6 +59,7 @@ function kpState(e, t) {
         c: [0, 1, 2, 3].map((j) => Math.min(1, Math.max(0, lerp(c0[j], c1[j], f) + cd[j] / 255 * dt))),
         s: Math.max(0, lerp(k.s ?? 1, n.s ?? k.s ?? 1, f) + (k.sd ? k.sd[0] * dt : 0)),
         q: k.q || [0, 0, 0, 1],
+        r: (k.rv || 0) * dt,                                                        // кут обертання (101)
       };
     }
     acc += d;
@@ -67,14 +68,25 @@ function kpState(e, t) {
 }
 const elDur = (e) => { if (!e.kp || !e.kp.length) return 1500; let s = 0; for (const k of e.kp) { if (k.d < 0) return Infinity; s += k.d; } return s || 1500; };
 
+// Частинки рахуються в системі випромінювача A3D: вісь — Z (AreaSize x, y — поперек, z — уздовж; Speed — уздовж Z
+// у конусі Angle; AccDir — там само), потім поворот ключової точки (Direction) і дзеркалення Z (як у моделях).
+const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _rq = new THREE.Quaternion();
+// вектор A3D (лівий) → простір ефекту на сайті: поворот кватерніоном ключової точки, потім Z = −z
+function toSite(q, x, y, z, out) {
+  _q.set(q[0], q[1], q[2], q[3]); out.set(x, y, z).applyQuaternion(_q); out.z = -out.z; return out;
+}
+const span = (f, a) => Math.max(0, (f.a1 != null ? Math.min(a, f.a1) : a) - (f.a0 || 0));   // скільки модифікатор уже діє
 class Emitter {
   constructor(e, root) {
     this.e = e; this.n = 0; this.acc = 0;
     const cap = Math.min(MAXP, e.q > 0 ? e.q : MAXP);
     this.cap = cap;
     this.pos = new Float32Array(cap * 3); this.vel = new Float32Array(cap * 3); this.col = new Float32Array(cap * 4);
-    this.base = new Float32Array(cap * 4); this.size = new Float32Array(cap); this.sz0 = new Float32Array(cap);
+    this.base = new Float32Array(cap * 4); this.size = new Float32Array(cap); this.sc0 = new Float32Array(cap);
     this.life = new Float32Array(cap); this.age = new Float32Array(cap);
+    // частинка в грі — прямокутник pw×ph (часто тонка смужка); точка — квадрат тієї ж площі
+    this.W = Math.sqrt(Math.max(e.pw, 1e-3) * Math.max(e.ph, 1e-3));
+    this.st = { p: [0, 0, 0], c: [1, 1, 1, 1], s: 1, q: [0, 0, 0, 1] };
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
     g.setAttribute("pc", new THREE.BufferAttribute(this.col, 4));
@@ -88,12 +100,22 @@ class Emitter {
   }
   update(dt, st, emitting) {
     const e = this.e;
+    this.st = st;
+    const S = st.s || 1, q = st.q || [0, 0, 0, 1];
     if (emitting) {
       this.acc += dt * Math.min(e.rate || 10, 400);
       while (this.acc >= 1) { this.acc--; this.spawn(st); }
     }
-    let alive = 0;
     const aff = e.aff || [];
+    // прискорення (AccDir · Acc) і осі обертання — у системі випромінювача, тож переводимо раз на кадр
+    const accv = e.acc ? toSite(q, ...(e.accd || [0, 0, -1]), new THREE.Vector3()).multiplyScalar(e.acc * S) : null;
+    const rots = aff.filter((f) => (f.c === 102 || f.c === 103) && f.Vel && f.Vel[0]).map((f) => {
+      const ax = toSite(q, ...(f.Axis || [0, 0, 1]), new THREE.Vector3()).normalize();
+      const c = f.Pos ? toSite(q, ...f.Pos, new THREE.Vector3()).multiplyScalar(S) : new THREE.Vector3();
+      c.x += st.p[0]; c.y += st.p[1]; c.z += st.p[2];
+      return { f, ax, c };
+    });
+    let alive = 0;
     for (let i = 0; i < this.n; i++) {
       this.age[i] += dt;
       if (this.age[i] >= this.life[i]) continue;
@@ -101,18 +123,28 @@ class Emitter {
       // ущільнюємо масиви живих частинок
       for (let k = 0; k < 3; k++) { this.pos[j * 3 + k] = this.pos[i * 3 + k]; this.vel[j * 3 + k] = this.vel[i * 3 + k]; }
       for (let k = 0; k < 4; k++) this.base[j * 4 + k] = this.base[i * 4 + k];
-      this.sz0[j] = this.sz0[i]; this.age[j] = this.age[i]; this.life[j] = this.life[i];
+      this.sc0[j] = this.sc0[i]; this.age[j] = this.age[i]; this.life[j] = this.life[i];
       const a = this.age[j];
+      if (accv) { this.vel[j * 3] += accv.x * dt; this.vel[j * 3 + 1] += accv.y * dt; this.vel[j * 3 + 2] += accv.z * dt; }
       for (let k = 0; k < 3; k++) this.pos[j * 3 + k] += this.vel[j * 3 + k] * dt;
-      if (e.acc) for (let k = 0; k < 3; k++) this.vel[j * 3 + k] += (e.accd[k] || 0) * e.acc * (k === 2 ? -1 : 1) * dt;
-      let sz = this.sz0[j], c = [this.base[j * 4], this.base[j * 4 + 1], this.base[j * 4 + 2], this.base[j * 4 + 3]];
+      // обертання навколо осі (102): кут −Vel·dt — у дзеркальній системі напрям обертання протилежний
+      for (const r of rots) {
+        if (a < (r.f.a0 || 0) || (r.f.a1 != null && a > r.f.a1)) continue;
+        _rq.setFromAxisAngle(r.ax, -r.f.Vel[0] * dt);
+        _v.set(this.pos[j * 3], this.pos[j * 3 + 1], this.pos[j * 3 + 2]).sub(r.c).applyQuaternion(_rq).add(r.c);
+        this.pos[j * 3] = _v.x; this.pos[j * 3 + 1] = _v.y; this.pos[j * 3 + 2] = _v.z;
+        _v.set(this.vel[j * 3], this.vel[j * 3 + 1], this.vel[j * 3 + 2]).applyQuaternion(_rq);
+        this.vel[j * 3] = _v.x; this.vel[j * 3 + 1] = _v.y; this.vel[j * 3 + 2] = _v.z;
+      }
+      let sc = this.sc0[j];
+      const c = [this.base[j * 4], this.base[j * 4 + 1], this.base[j * 4 + 2], this.base[j * 4 + 3]];
       for (const f of aff) {
-        if (f.c === 105 && f.ColorDelta) for (let k = 0; k < 4; k++) c[k] += f.ColorDelta[k] / 255 * a;
-        else if (f.c === 106 && f.ScaleChage) sz = Math.min(f.ScaleChage[2], Math.max(f.ScaleChage[1], sz + f.ScaleChage[0] * a * this.sz0[j]));
+        if (f.c === 105 && f.ColorDelta) { const t = span(f, a); for (let k = 0; k < 4; k++) c[k] += f.ColorDelta[k] / 255 * t; }
+        else if (f.c === 106 && f.ScaleChage) sc = Math.min(f.ScaleChage[2], Math.max(f.ScaleChage[1], sc + f.ScaleChage[0] * span(f, a)));
       }
       for (let k = 0; k < 4; k++) this.col[j * 4 + k] = Math.min(1, Math.max(0, c[k]));
       this.col[j * 4 + 3] *= Math.min(1, (this.life[j] - a) / 0.15);         // плавне згасання наприкінці
-      this.size[j] = sz;
+      this.size[j] = this.W * sc * S;
       alive++;
     }
     this.n = alive;
@@ -123,31 +155,37 @@ class Emitter {
   }
   spawn(st) {
     if (this.n >= this.cap) return;
-    const e = this.e, i = this.n++, s = st.s || 1, ar = e.area || [0, 0, 0];
-    let x = 0, y = 0, z = 0;
+    const e = this.e, i = this.n++, s = st.s || 1, ar = e.area || [0, 0, 0], q = st.q || [0, 0, 0, 1];
     const r = () => Math.random() * 2 - 1;
+    // точка народження в системі A3D (вісь — Z); IsSurface — лише на поверхні
+    let x = 0, y = 0, z = 0;
     if (e.shape === "box") { x = r() * ar[0] / 2; y = r() * ar[1] / 2; z = r() * ar[2] / 2; }
-    else if (e.shape === "ellipsoid" || e.shape === "cylinder") {
-      const t = Math.random() * Math.PI * 2, rr = e.shape === "cylinder" ? 1 : Math.sqrt(Math.random());
-      // AreaSize — повний розмір (як у коробки), тож півосі — половина
-      x = Math.cos(t) * ar[0] / 2 * rr; z = Math.sin(t) * ar[2] / 2 * rr; y = e.shape === "cylinder" ? r() * ar[1] / 2 : r() * ar[1] / 2 * (1 - rr);
+    else if (e.shape === "ellipsoid") {
+      const u = r(), t = Math.random() * Math.PI * 2, k = Math.sqrt(1 - u * u);
+      const rr = e.surf ? 1 : Math.cbrt(Math.random());
+      x = k * Math.cos(t) * ar[0] / 2 * rr; y = k * Math.sin(t) * ar[1] / 2 * rr; z = u * ar[2] / 2 * rr;
+    } else if (e.shape === "cylinder") {
+      const t = Math.random() * Math.PI * 2, rr = e.surf ? 1 : Math.sqrt(Math.random());
+      x = Math.cos(t) * ar[0] / 2 * rr; y = Math.sin(t) * ar[1] / 2 * rr; z = r() * ar[2] / 2;
     }
-    this.pos[i * 3] = st.p[0] + x * s; this.pos[i * 3 + 1] = st.p[1] + y * s; this.pos[i * 3 + 2] = st.p[2] + z * s;
-    // початкова швидкість: Speed — угору з розкидом Angle; модифікатор 100 — рух у напрямку Dir (у системі ефекту,
-    // Z дзеркальний); 104 — рух від центру випромінювача
-    const ang = (e.ang || 0) * Math.random(), th = Math.random() * Math.PI * 2;
-    const spd = e.spd || 0;
-    const v = [Math.sin(ang) * Math.cos(th) * spd, Math.cos(ang) * spd, Math.sin(ang) * Math.sin(th) * spd];
+    // швидкість: Speed уздовж Z у конусі Angle; 100 — рух у напрямку Dir; 104 — від центру Pos
+    const ang = (e.ang || 0) * Math.random(), th = Math.random() * Math.PI * 2, spd = e.spd || 0;
+    const v = [Math.sin(ang) * Math.cos(th) * spd, Math.sin(ang) * Math.sin(th) * spd, Math.cos(ang) * spd];
     for (const f of e.aff || []) {
       const vel = f.Vel ? f.Vel[0] : 0;
-      if (!vel) continue;
-      if (f.c === 100) { const d = f.Dir || [0, 1, 0]; v[0] += d[0] * vel; v[1] += d[1] * vel; v[2] -= d[2] * vel; }
-      else if (f.c === 104) { const len = Math.hypot(x, y, z) || 1; v[0] += x / len * vel; v[1] += y / len * vel; v[2] += z / len * vel; }
+      if (!vel || f.a0) continue;
+      if (f.c === 100) { const d = f.Dir || [0, 0, 1]; v[0] += d[0] * vel; v[1] += d[1] * vel; v[2] += d[2] * vel; }
+      else if (f.c === 104) {
+        const p0 = f.Pos || [0, 0, 0], dx = x - p0[0], dy = y - p0[1], dz = z - p0[2], len = Math.hypot(dx, dy, dz) || 1;
+        v[0] += dx / len * vel; v[1] += dy / len * vel; v[2] += dz / len * vel;
+      }
     }
-    for (let k = 0; k < 3; k++) this.vel[i * 3 + k] = v[k] * s;
+    toSite(q, x, y, z, _v); toSite(q, v[0], v[1], v[2], _w);
+    this.pos[i * 3] = st.p[0] + _v.x * s; this.pos[i * 3 + 1] = st.p[1] + _v.y * s; this.pos[i * 3 + 2] = st.p[2] + _v.z * s;
+    this.vel[i * 3] = _w.x * s; this.vel[i * 3 + 1] = _w.y * s; this.vel[i * 3 + 2] = _w.z * s;
     const f = Math.random();
     for (let k = 0; k < 4; k++) this.base[i * 4 + k] = lerp(e.c0[k], e.c1[k], f) * st.c[k];
-    this.sz0[i] = Math.max(e.pw, e.ph) * lerp(e.s0, e.s1, Math.random()) * s;
+    this.sc0[i] = lerp(e.s0, e.s1, Math.random());
     this.age[i] = 0; this.life[i] = Math.max(0.05, e.ttl || 1);
   }
   dispose() { this.obj.geometry.dispose(); this.obj.material.dispose(); this.obj.removeFromParent(); }
@@ -170,8 +208,14 @@ class Fx {
       const m = new mat({ map: e.tex ? tex(e.tex) : null, transparent: true, depthWrite: false, side: THREE.DoubleSide,
         blending: e.add ? THREE.AdditiveBlending : THREE.NormalBlending });
       if (e.t === 101 || e.t === 110 || e.t === 150 || e.t === 180) { it.node = new THREE.Sprite(m); it.w = e.w || 1; it.h = e.h || 1; }
-      else if (e.t === 140) { it.node = new THREE.Mesh(new THREE.CylinderGeometry(e.r || 1, e.r || 1, Math.max(e.hh || 0.01, 0.01), 32, 1, true), m); }
-      else { it.node = new THREE.Mesh(new THREE.PlaneGeometry(e.w || 1, e.h || 1), m); }
+      else if (e.t === 140) {
+        // кільце: стінка висотою hh навколо осі Y; Pitch — нахил стінки (конус розширюється догори)
+        const r = e.r || 1, h = Math.max(e.hh || 0.01, 0.01), top = Math.max(0.01, r - h * Math.tan(e.pt || 0));
+        const g = new THREE.CylinderGeometry(top, r, h, 32, 1, true); // OrgAtCenter — центр по висоті
+        it.node = new THREE.Mesh(g, m);
+      }
+      // 3D-декаль (100) — візерунок, що в системі ефекту лежить горизонтально (площина XZ)
+      else { const g = new THREE.PlaneGeometry(e.w || 1, e.h || 1); g.rotateX(-Math.PI / 2); it.node = new THREE.Mesh(g, m); }
       it.node.visible = false; this.root.add(it.node);
     }
     return it;
@@ -189,15 +233,18 @@ class Fx {
         if (active) { it.grp.position.set(...s.p); it.grp.scale.setScalar(s.s || 1); alive = it.kids.update(dt) || alive; }
         it.grp.visible = active;
       } else if (it.em) {
-        const n = it.em.update(dt, s || { p: [0, 0, 0], c: [1, 1, 1, 1], s: 1 }, active);
+        const n = it.em.update(dt, s || it.em.st, active);
         alive = alive || active || n > 0;
       } else if (it.node) {
         it.node.visible = active;
         if (active) {
           it.node.position.set(...s.p);
           const m = it.node.material; m.color.setRGB(s.c[0], s.c[1], s.c[2]); m.opacity = s.c[3];
-          if (it.node.isSprite) it.node.scale.set(it.w * s.s, it.h * s.s, 1);
-          else { it.node.scale.setScalar(s.s); it.node.quaternion.set(-s.q[0], -s.q[1], s.q[2], s.q[3]); }
+          if (it.node.isSprite) { it.node.scale.set(it.w * s.s, it.h * s.s, 1); m.rotation = s.r; }
+          else {
+            it.node.scale.setScalar(s.s); it.node.quaternion.set(-s.q[0], -s.q[1], s.q[2], s.q[3]);
+            if (s.r && (e.t === 100 || e.t === 140)) it.node.rotateY(-s.r);
+          }
           alive = true;
         }
       }
