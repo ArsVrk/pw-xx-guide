@@ -1109,7 +1109,8 @@
       return;
     }
     const { need, loose, crafts, forT } = planNeeds();
-    const forEl = (ts) => ts.map((t, k) => [k ? ", " : "", nameEl(t)]);
+    const lvTxt = (t) => (D.stats[t]?.req?.level ? ` (${D.stats[t].req.level} рів.)` : "");
+    const forEl = (ts) => ts.map((t, k) => [k ? ", " : "", nameEl(t), h("span", { class: "muted" }, lvTxt(t))]);
     const ids = Object.keys(need).map(Number);
     const bossSrc = (id) => (SRC[id] || []).some((s) => !s.mob);
     const rem = {}, buy = [], other = [];
@@ -1177,7 +1178,7 @@
         h("ul", { class: "q-need" }, useful.map((x) => h("li", {},
           h("a", { onclick: () => go(mapHash(o.gi, o.mode === "solo" ? "solo" : "party", o.t, x.b.key)) }, x.b.name), " — ",
           x.d.map((d, k) => [k ? ", " : "", h("span", { class: "mini", title: `${item(d.id).n}: у середньому ${r1(d.e)} за вбивство`, onclick: () => go("#items/" + d.id) }, icon(d.id), `≈${r1(d.e)}`),
-            h("span", { class: "muted small" }, " → ", forT[d.id].map((t) => item(t).n).join(", "))])))),
+            h("span", { class: "muted small" }, " → ", forT[d.id].map((t) => item(t).n + lvTxt(t)).join(", "))])))),
       );
     };
 
