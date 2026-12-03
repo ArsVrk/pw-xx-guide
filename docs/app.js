@@ -1032,7 +1032,7 @@
   }
   // скільки чого треба: {id: к-сть}, крафтів, і «духи», яких немає з чого зробити
   function planNeeds() {
-    const need = {}, loose = {}, forT = {};   // forT: матеріал → речі плану, для яких він
+    const need = {}, loose = {}, forT = {};   // forT: матеріал → речі (з ланцюжка), у крафт яких він іде
     let crafts = 0;
     for (const e of PL.items) {
       const walk = (t, mult) => {
@@ -1042,7 +1042,7 @@
         for (const [id, n] of c.m) {
           if (!isSpirit(id)) {
             need[id] = (need[id] || 0) + n * mult;
-            if (!(forT[id] = forT[id] || []).includes(e.t)) forT[id].push(e.t);
+            if (!(forT[id] = forT[id] || []).includes(t)) forT[id].push(t);   // саме та річ ланцюжка, у яку йде
             continue;
           }
           const opts = (D.spirit_from[id] || []).filter((x) => cellOf(x));
@@ -1060,9 +1060,7 @@
   function runOptions() {
     const out = [];
     D.galleries.forEach((g, gi) => g.tiers.forEach((_, t) => {
-      if (PL.off[code(g, t)]) return;
       for (const [mode] of RUN_MODES) {
-        if (!PL.modes[mode]) continue;
         const bosses = [], y = {};
         for (const b of g.bosses) {
           const mid = (recs(b, mode) || [])[t];
@@ -1103,22 +1101,7 @@
   const r1 = (x) => String(+x.toFixed(1)).replace(".", ",");
 
   function renderPlan() {
-    const box = $("#plan-main"), side = $("#plan-side");
-    // налаштування: режими й рівні
-    put(side, h("h3", {}, "Куди можу ходити"),
-      h("div", { class: "chips" }, RUN_MODES.map(([m, label]) => h("label", { class: "check" },
-        h("input", { type: "checkbox", checked: PL.modes[m] ? "checked" : null, onchange: (e) => { PL.modes[m] = e.target.checked; savePlan(); renderPlan(); } }),
-        " " + label))),
-      h("p", { class: "muted small" }, "Високий режим забирає поліматеріал на вході: 1 / 2 / 3 шт. у галереях 1 / 2 / 3."),
-      h("h4", {}, "Рівні"),
-      D.galleries.map((g) => h("div", { class: "chips" }, g.tiers.map((x, t) => {
-        const k = code(g, t);
-        return h("button", { class: "tchip" + (PL.off[k] ? "" : " on"), title: `${g.name} · ${x}`,
-          onclick: () => { if (PL.off[k]) delete PL.off[k]; else PL.off[k] = 1; savePlan(); renderPlan(); } }, k);
-      }))),
-      h("p", { class: "muted small" }, "Вимкни рівні, куди персонаж не може зайти чи не хоче ходити."),
-      h("p", { class: "muted small" }, "План зберігається лише в цьому браузері."));
-
+    const box = $("#plan-main");
     if (!PL.items.length) {
       put(box, h("h3", {}, "План порожній"),
         h("p", {}, "Відкрий ", h("a", { onclick: () => go("#craft") }, "Крафт"), ", обери річ і натисни «+ До плану». " +
@@ -1175,9 +1158,9 @@
         h("td", { class: "num" }, need[id]),
         h("td", { class: "num" }, numIn(have, (v) => { if (v) PL.have[id] = v; else delete PL.have[id]; savePlan(); renderPlan(); })),
         h("td", { class: "num" + (r ? " lack" : "") }, r ? r : "✓"),
-        h("td", { class: "c" }, h("input", { type: "checkbox", title: "Куплю / дістану сам — не фармити з босів", checked: PL.buy[id] ? "checked" : null,
+        h("td", { class: "c" }, h("input", { type: "checkbox", title: "Куплю, маю де взяти чи не піду туди — не рахувати в заходи", checked: PL.buy[id] ? "checked" : null,
           onchange: (ev) => { if (ev.target.checked) PL.buy[id] = 1; else delete PL.buy[id]; savePlan(); renderPlan(); } })),
-        h("td", { class: "small muted" }, id === POLY ? "плавиться з т3-ресурсів" : PL.buy[id] ? "куплю" :
+        h("td", { class: "small muted" }, id === POLY ? "плавиться з т3-ресурсів" : PL.buy[id] ? "не фармлю" :
           from ? from + (r && got[id] ? ` · ≈${r1(got[id])} за план` : "") : isCommon(id) ? "звичайні моби" : "—"),
         h("td", { class: "small for" }, forEl(forT[id] || [])));
     };
@@ -1212,17 +1195,18 @@
         runs.map(runEl),
         h("p", { class: "muted small" }, "Це середнє за шансами дропу: на практиці може знадобитися і менше, і помітно більше заходів, " +
           "особливо для рідкісних матеріалів. Підбір жадібний: щоразу береться захід, що закриває найбільше нестачі."),
-      ] : h("p", { class: "muted" }, Object.keys(rem).length ? "Немає дозволених режимів чи рівнів, де падає потрібне." : "З босів більше нічого не треба."),
-      missing.length ? h("div", { class: "note" }, "Не падає на дозволених режимах і рівнях: ",
+      ] : h("p", { class: "muted" }, Object.keys(rem).length ? "Потрібне з босів не падає." : "З босів більше нічого не треба."),
+      missing.length ? h("div", { class: "note" }, "Не падає з босів: ",
         missing.map((id, k) => [k ? ", " : "", nameEl(id)])) : null,
 
       h("div", { class: "cmp-h" }, h("h3", {}, "Матеріали"),
         commons.length ? h("button", { class: "linkbtn", title: "Матеріали, що падають і зі звичайних мобів, зазвичай простіше купити",
-          onclick: () => { commons.forEach((id) => { PL.buy[id] = 1; }); savePlan(); renderPlan(); } }, "звичайні (з мобів) — куплю") : null),
+          onclick: () => { commons.forEach((id) => { PL.buy[id] = 1; }); savePlan(); renderPlan(); } }, "звичайні (з мобів) — не фармлю") : null),
       h("div", { class: "table-wrap" }, h("table", { class: "dtab plan-mats" },
-        h("tr", {}, h("th", {}, "Матеріал"), h("th", {}, "треба"), h("th", {}, "є"), h("th", {}, "бракує"), h("th", { title: "Куплю / не фармлю" }, "куплю"), h("th", {}, "звідки"), h("th", {}, "для")),
+        h("tr", {}, h("th", {}, "Матеріал"), h("th", {}, "треба"), h("th", {}, "є"), h("th", {}, "бракує"), h("th", { title: "Куплю, маю де взяти чи не піду туди — не рахувати в заходи" }, "не фармлю"), h("th", {}, "звідки"), h("th", {}, "для")),
         order.map(matRow))),
-      other.length || buy.length ? h("p", { class: "muted small" }, "Позначені «куплю» і ті, що не падають з босів, у заходи не рахуються.") : null);
+      other.length || buy.length ? h("p", { class: "muted small" }, "Позначені «не фармлю» і ті, що не падають з босів, у заходи не рахуються.") : null,
+      h("p", { class: "muted small" }, "План зберігається лише в цьому браузері."));
   }
 
   function route() {
