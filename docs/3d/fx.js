@@ -3,7 +3,7 @@
 // (позиція, колір, масштаб). Світло, звук, моделі, шлейфи й блискавки — не відтворюємо (шлейф/блискавка — сяйвом).
 import * as THREE from "three";
 
-const V = 16;
+const V = 17;
 let FX = null, MAP = null, loading = null;
 export function fxReady() {
   if (!loading) loading = Promise.all([
@@ -147,7 +147,12 @@ class Emitter {
       let sc = this.sc0[j];
       const c = [this.base[j * 4], this.base[j * 4 + 1], this.base[j * 4 + 2], this.base[j * 4 + 3]];
       for (const f of aff) {
-        if (f.c === 105 && f.ColorDelta) { const t = span(f, a); for (let k = 0; k < 4; k++) c[k] += f.ColorDelta[k] / 255 * t; }
+        if (f.c === 108 && f.ct) {                     // перехід кольору за віком: замінює колір частинки
+          const ms = span(f, a) * 1000; let acc = 0, k = 0;
+          while (k < f.ct.length - 1 && acc + f.ct[k + 1][4] < ms) { acc += f.ct[k + 1][4]; k++; }
+          const c0 = f.ct[k], c1 = f.ct[Math.min(k + 1, f.ct.length - 1)], fr = c1 === c0 ? 0 : Math.min(1, (ms - acc) / (c1[4] || 1));
+          for (let q = 0; q < 4; q++) c[q] = lerp(c0[q], c1[q], fr) * (this.st.c[q] ?? 1);
+        } else if (f.c === 105 && f.ColorDelta) { const t = span(f, a); for (let k = 0; k < 4; k++) c[k] += f.ColorDelta[k] / 255 * t; }
         else if (f.c === 106 && f.ScaleChage) sc = Math.min(f.ScaleChage[2], Math.max(f.ScaleChage[1], sc + f.ScaleChage[0] * span(f, a)));
       }
       for (let k = 0; k < 4; k++) this.col[j * 4 + k] = Math.min(1, Math.max(0, c[k]));
