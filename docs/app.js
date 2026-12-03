@@ -252,6 +252,7 @@
       : dn.map((p, k) => (p > 0.0005 ? `${k} — ${fmt(p)}` : null)).filter(Boolean).join(", ") + " (кількість предметів)";
     const avg = m.dt * dn.reduce((s, p, k) => s + p * k, 0);
     return h("div", { class: "dropinfo" },
+      m.chain ? h("div", { class: "note" }, `Бос «оживає»: лут дає лише ${m.chain}-та смерть. Перші ${m.chain - 1} рази й копії (100 000 HP) нічого не дають — див. «Механіка боса».`) : null,
       h("div", {}, h("b", {}, m.dt === 1 ? "1 цикл дропу" : `${m.dt} цикл${m.dt < 5 ? "и" : "ів"} дропу`), `; у кожному — ${per}.`),
       h("div", { class: "muted small" }, `Разом у середньому ${String(+avg.toFixed(2)).replace(".", ",")} предм. за вбивство. ` +
         "Кожен предмет обирається зі списку окремо: «шанс у слоті» — ймовірність, що конкретний предмет буде саме цим; «за вбивство» — що впаде хоча б один."));
@@ -468,11 +469,12 @@
       x.d ? h("div", { class: "muted small" }, x.d) : null);
     if (x.k === "spawn" || x.k === "despawn") {
       const what = [...x.mobs.map(([n, c]) => `${n}${c > 1 ? " ×" + c : ""}`), x.traps ? `пастки ×${x.traps}` : null].filter(Boolean).join(", ");
-      return h("li", { class: x.k === "despawn" ? "muted" : "" }, x.k === "spawn" ? "З'являються: " : "Зникають: ", h("b", {}, what),
+      return h("li", { class: x.k === "despawn" ? "muted" : "" }, x.start ? "Поруч стоїть: " : x.k === "spawn" ? "З'являються: " : "Зникають: ", h("b", {}, what),
         x.k === "spawn" && x.pts && x.pts.length ? h("span", { class: "muted small" }, " — позначено на мапі") : null);
     }
     if (x.k === "gate") return h("li", { class: x.on ? "" : "muted" }, x.on ? (x.ring ? "Довкола зали з'являється кільце воріт" : x.n ? "Зачиняються ворота" : "Зачиняються двері зали — не вийти")
       : (x.ring ? "Кільце воріт зникає" : x.n ? "Відчиняються ворота" : "Двері зали відчиняються"), x.n > 1 ? ` (${x.n})` : "");
+    if (x.k === "note") return h("li", {}, h("b", {}, x.t));
     if (x.k === "aggro") return h("li", {}, "Скидає агро — б'є того, хто ближче / першим");
     return null;
   }
