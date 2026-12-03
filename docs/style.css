@@ -416,3 +416,4 @@ svg.patrol .pball { stroke: #ff9a2e; stroke-width: 2.5; opacity: .9; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0; }
 .tchip { font: inherit; font-size: 13px; background: var(--bg2); color: var(--muted); border: 1px solid var(--line); border-radius: 7px; padding: 2px 9px; cursor: pointer; }
 .tchip.on { background: var(--gold); color: #1a140e; font-weight: 600; border-color: var(--gold); }
+.plan-mats td.for .iname { font-size: 12px; } .plan-mats td.for { line-height: 1.3; }

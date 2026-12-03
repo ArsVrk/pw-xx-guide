@@ -1032,7 +1032,7 @@
   }
   // скільки чого треба: {id: к-сть}, крафтів, і «духи», яких немає з чого зробити
   function planNeeds() {
-    const need = {}, loose = {};
+    const need = {}, loose = {}, forT = {};   // forT: матеріал → речі плану, для яких він
     let crafts = 0;
     for (const e of PL.items) {
       const walk = (t, mult) => {
@@ -1040,7 +1040,11 @@
         if (!c) return;
         crafts += mult;
         for (const [id, n] of c.m) {
-          if (!isSpirit(id)) { need[id] = (need[id] || 0) + n * mult; continue; }
+          if (!isSpirit(id)) {
+            need[id] = (need[id] || 0) + n * mult;
+            if (!(forT[id] = forT[id] || []).includes(e.t)) forT[id].push(e.t);
+            continue;
+          }
           const opts = (D.spirit_from[id] || []).filter((x) => cellOf(x));
           const pick = opts.includes(chainPick[id]) ? chainPick[id] : opts[0];
           if (!pick) loose[id] = (loose[id] || 0) + n * mult;        // розбір речі не з цих котлів
@@ -1049,7 +1053,7 @@
       };
       walk(e.t, e.n);
     }
-    return { need, loose, crafts };
+    return { need, loose, crafts, forT };
   }
   // заходи: галерея × режим × рівень; вихід — середня к-сть кожного матеріалу за захід (усі боси, що там є)
   const RUN_MODES = [["solo", "соло"], ["pm", "паті · середній"], ["ph", "паті · високий"]];
@@ -1121,7 +1125,8 @@
           "Тут з'явиться, скільки яких матеріалів треба, з яких босів і скільки заходів знадобиться."));
       return;
     }
-    const { need, loose, crafts } = planNeeds();
+    const { need, loose, crafts, forT } = planNeeds();
+    const forEl = (ts) => ts.map((t, k) => [k ? ", " : "", nameEl(t)]);
     const ids = Object.keys(need).map(Number);
     const bossSrc = (id) => (SRC[id] || []).some((s) => !s.mob);
     const rem = {}, buy = [], other = [];
@@ -1143,11 +1148,11 @@
       const ch = chainItems(e.t);
       const sel = h("select", { title: "З чого починати: якщо річ нижчого рівня вже є, її ланцюжок не рахується" },
         h("option", { value: "" }, "з нуля (весь ланцюжок)"),
-        ch.slice(1).map((x) => h("option", { value: x, selected: x === e.stop ? "selected" : null }, "вже маю: " + item(x).n)));
+        ch.slice(1).map((x) => h("option", { value: x, selected: x === e.stop ? "selected" : null }, "вже маю: " + item(x).n +
+          (D.stats[x]?.req?.level ? ` (${D.stats[x].req.level} рів.)` : ""))));
       sel.addEventListener("change", () => { e.stop = sel.value ? +sel.value : null; savePlan(); renderPlan(); });
       return h("div", { class: "plan-it" },
         h("span", { class: "chain-it", onclick: () => { const at = CELL[e.t]; go(`#craft/${at.ki}/${at.ti}/${at.ci}`); } }, icon(e.t), nameEl(e.t)),
-        h("span", { class: "tag" }, `${skillOf(e.t)} рів. ${cellOf(e.t)?.lv ?? "?"}`),
         h("span", { class: "plan-n" }, "×", numIn(e.n, (v) => { if (v) e.n = v; else PL.items.splice(i, 1); savePlan(); renderPlan(); })),
         ch.length > 1 ? sel : null,
         h("button", { class: "linkbtn", onclick: () => { PL.items.splice(i, 1); savePlan(); renderPlan(); } }, "прибрати"));
@@ -1173,14 +1178,14 @@
         h("td", { class: "c" }, h("input", { type: "checkbox", title: "Куплю / дістану сам — не фармити з босів", checked: PL.buy[id] ? "checked" : null,
           onchange: (ev) => { if (ev.target.checked) PL.buy[id] = 1; else delete PL.buy[id]; savePlan(); renderPlan(); } })),
         h("td", { class: "small muted" }, id === POLY ? "плавиться з т3-ресурсів" : PL.buy[id] ? "куплю" :
-          from ? from + (r && got[id] ? ` · ≈${r1(got[id])} за план` : "") : isCommon(id) ? "звичайні моби" : "—"));
+          from ? from + (r && got[id] ? ` · ≈${r1(got[id])} за план` : "") : isCommon(id) ? "звичайні моби" : "—"),
+        h("td", { class: "small for" }, forEl(forT[id] || [])));
     };
     const commons = ids.filter((id) => isCommon(id) && !PL.buy[id]);
 
     // заходи
     const runEl = (o) => {
       const useful = o.bosses.map(({ b, mid }) => ({ b, mid, d: D.monsters[mid].d.filter((d) => rem[d.id]) })).filter((x) => x.d.length);
-      const skip = o.bosses.length - useful.length;
       return h("div", { class: "run" },
         h("div", { class: "run-h" }, h("a", { onclick: () => go(mapHash(o.gi, o.mode === "solo" ? "solo" : "party", o.t)) },
           h("b", {}, code(o.g, o.t)), ` ${RUN_MODES.find((x) => x[0] === o.mode)[1]}`),
@@ -1188,8 +1193,9 @@
         o.mode === "ph" ? h("div", { class: "muted small" }, `Вхід: поліматеріал ×${o.gi + 1} за захід (разом ${o.n * (o.gi + 1)}).`) : null,
         h("ul", { class: "q-need" }, useful.map((x) => h("li", {},
           h("a", { onclick: () => go(mapHash(o.gi, o.mode === "solo" ? "solo" : "party", o.t, x.b.key)) }, x.b.name), " — ",
-          x.d.map((d, k) => [k ? ", " : "", h("span", { class: "mini", title: `${item(d.id).n}: у середньому ${r1(d.e)} за вбивство`, onclick: () => go("#items/" + d.id) }, icon(d.id), `≈${r1(d.e)}`)])))),
-        skip ? h("div", { class: "muted small" }, `Інших босів тут (${skip}) для плану можна не бити.`) : null);
+          x.d.map((d, k) => [k ? ", " : "", h("span", { class: "mini", title: `${item(d.id).n}: у середньому ${r1(d.e)} за вбивство`, onclick: () => go("#items/" + d.id) }, icon(d.id), `≈${r1(d.e)}`),
+            h("span", { class: "muted small" }, " → ", forT[d.id].map((t) => item(t).n).join(", "))])))),
+      );
     };
 
     put(box,
@@ -1214,7 +1220,7 @@
         commons.length ? h("button", { class: "linkbtn", title: "Матеріали, що падають і зі звичайних мобів, зазвичай простіше купити",
           onclick: () => { commons.forEach((id) => { PL.buy[id] = 1; }); savePlan(); renderPlan(); } }, "звичайні (з мобів) — куплю") : null),
       h("div", { class: "table-wrap" }, h("table", { class: "dtab plan-mats" },
-        h("tr", {}, h("th", {}, "Матеріал"), h("th", {}, "треба"), h("th", {}, "є"), h("th", {}, "бракує"), h("th", { title: "Куплю / не фармлю" }, "куплю"), h("th", {}, "звідки")),
+        h("tr", {}, h("th", {}, "Матеріал"), h("th", {}, "треба"), h("th", {}, "є"), h("th", {}, "бракує"), h("th", { title: "Куплю / не фармлю" }, "куплю"), h("th", {}, "звідки"), h("th", {}, "для")),
         order.map(matRow))),
       other.length || buy.length ? h("p", { class: "muted small" }, "Позначені «куплю» і ті, що не падають з босів, у заходи не рахуються.") : null);
   }
