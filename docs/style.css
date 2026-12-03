@@ -390,3 +390,29 @@ a.backmap { cursor: pointer; color: var(--gold2); font-weight: 600; }
 svg.patrol polyline { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-dasharray: 4 3; }
 svg.patrol .pmob { stroke: #e2483a; opacity: .75; }
 svg.patrol .pball { stroke: #ff9a2e; stroke-width: 2.5; opacity: .9; }
+
+/* ---- План фарму ---- */
+#plan-main { margin-top: 0; }
+#plan-main h3 { margin-top: 14px; }
+.btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.btn-row .btn { margin: 0; }
+.btn-row a { cursor: pointer; color: var(--gold2); }
+.plan-it { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 5px 0; border-top: 1px solid var(--line); }
+.plan-it select { font: inherit; font-size: 13px; background: var(--bg2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; max-width: 280px; }
+.plan-n { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); }
+.numin { width: 58px; font: inherit; font-size: 13px; background: var(--bg2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; text-align: right; }
+.plan-mats td { vertical-align: middle; }
+.plan-mats .tn { cursor: pointer; }
+.plan-mats td.c { text-align: center; }
+.plan-mats tr td { cursor: default; }
+.plan-mats tr:hover td { background: none; }
+.plan-mats tr.done { opacity: .55; }
+.plan-mats td.num.lack { color: var(--gold); font-weight: 600; }
+.run { border-top: 1px solid var(--line); padding: 6px 0; }
+.run-h { display: flex; justify-content: space-between; gap: 10px; }
+.run-h a { cursor: pointer; color: var(--gold2); }
+.run-n { color: var(--gold); font-weight: 600; white-space: nowrap; }
+.run .mini { cursor: pointer; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0; }
+.tchip { font: inherit; font-size: 13px; background: var(--bg2); color: var(--muted); border: 1px solid var(--line); border-radius: 7px; padding: 2px 9px; cursor: pointer; }
+.tchip.on { background: var(--gold); color: #1a140e; font-weight: 600; border-color: var(--gold); }

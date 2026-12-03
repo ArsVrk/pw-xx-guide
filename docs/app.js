@@ -26,7 +26,7 @@
     const el = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
       if (k === "class") el.className = v;
-      else if (k === "onclick") el.addEventListener("click", v);
+      else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
       else if (v !== undefined && v !== null && v !== false) el.setAttribute(k, v);
     }
     for (const kid of kids(ch)) el.append(kid instanceof Node ? kid : document.createTextNode(kid));
@@ -898,7 +898,10 @@
     put(panel,
       h("div", { class: "title-row" }, icon(c.t, "big"), h("h3", {}, nameEl(c.t))),
       h("div", { class: "sub" }, `Крафт: ${k.skill}, рівень ${c.lv}`),
-      h("button", { class: "btn", onclick: () => toggleCmp(c.t) }, CMP.includes(c.t) ? "− Прибрати з порівняння" : "+ До порівняння"),
+      h("div", { class: "btn-row" },
+        h("button", { class: "btn", onclick: () => toggleCmp(c.t) }, CMP.includes(c.t) ? "− Прибрати з порівняння" : "+ До порівняння"),
+        h("button", { class: "btn", onclick: () => { planAdd(c.t); renderCraft(); } }, "+ До плану фарму"),
+        planEntry(c.t) ? h("a", { class: "small", onclick: () => go("#plan") }, `у плані ×${planEntry(c.t).n} →`) : null),
       statsBlock(c.t),
       sp ? h("div", { class: "sub" }, "Розбирається на: ", h("a", { onclick: () => go("#items/" + sp) }, item(sp).n)) : null,
       h("h4", {}, "Матеріали"),
@@ -997,13 +1000,232 @@
 
   /* ---------- маршрути ---------- */
   let lastMap = null, prevHash = location.hash;
+  /* ---------- План фарму ---------- */
+  // Зберігається лише в цьому браузері (localStorage): речі, наявні матеріали, «куплю», дозволені режими й рівні.
+  const PLAN_KEY = "xx-plan-v1";
+  const PL = (() => {
+    let p = null;
+    try { p = JSON.parse(store(PLAN_KEY) || "null"); } catch (e) { p = null; }
+    p = p && typeof p === "object" ? p : {};
+    return { items: Array.isArray(p.items) ? p.items : [], have: p.have || {}, buy: p.buy || {},
+      modes: { solo: true, pm: true, ph: true, ...(p.modes || {}) }, off: p.off || {} };
+  })();
+  const savePlan = () => store(PLAN_KEY, JSON.stringify(PL));
+  const planEntry = (t) => PL.items.find((e) => e.t === t);
+  function planAdd(t) {
+    const e = planEntry(t);
+    if (e) e.n++; else PL.items.push({ t, n: 1, stop: null });
+    savePlan();
+  }
+  // ланцюжок речі (з обраними в «Повному ланцюжку» речами для розбору): [t, t-1, t-2 …] — річ і нижчі рівні
+  function chainItems(t) {
+    const out = [];
+    for (let cur = t, d = 0; cur && d < 15; d++) {
+      out.push(cur);
+      const c = cellOf(cur);
+      const sp = c && c.m.find(([id]) => isSpirit(id));
+      if (!sp) break;
+      const opts = (D.spirit_from[sp[0]] || []).filter((x) => cellOf(x));
+      cur = opts.includes(chainPick[sp[0]]) ? chainPick[sp[0]] : opts[0];
+    }
+    return out;
+  }
+  // скільки чого треба: {id: к-сть}, крафтів, і «духи», яких немає з чого зробити
+  function planNeeds() {
+    const need = {}, loose = {};
+    let crafts = 0;
+    for (const e of PL.items) {
+      const walk = (t, mult) => {
+        const c = cellOf(t);
+        if (!c) return;
+        crafts += mult;
+        for (const [id, n] of c.m) {
+          if (!isSpirit(id)) { need[id] = (need[id] || 0) + n * mult; continue; }
+          const opts = (D.spirit_from[id] || []).filter((x) => cellOf(x));
+          const pick = opts.includes(chainPick[id]) ? chainPick[id] : opts[0];
+          if (!pick) loose[id] = (loose[id] || 0) + n * mult;        // розбір речі не з цих котлів
+          else if (pick !== e.stop) walk(pick, mult * n);             // річ попереднього рівня — теж крафтити
+        }
+      };
+      walk(e.t, e.n);
+    }
+    return { need, loose, crafts };
+  }
+  // заходи: галерея × режим × рівень; вихід — середня к-сть кожного матеріалу за захід (усі боси, що там є)
+  const RUN_MODES = [["solo", "соло"], ["pm", "паті · середній"], ["ph", "паті · високий"]];
+  function runOptions() {
+    const out = [];
+    D.galleries.forEach((g, gi) => g.tiers.forEach((_, t) => {
+      if (PL.off[code(g, t)]) return;
+      for (const [mode] of RUN_MODES) {
+        if (!PL.modes[mode]) continue;
+        const bosses = [], y = {};
+        for (const b of g.bosses) {
+          const mid = (recs(b, mode) || [])[t];
+          if (mid === null || mid === undefined) continue;
+          bosses.push({ b, mid });
+          for (const d of D.monsters[mid].d) y[d.id] = (y[d.id] || 0) + d.e;
+        }
+        if (bosses.length) out.push({ gi, g, t, mode, bosses, y, n: 0 });
+      }
+    }));
+    return out;
+  }
+  function planRuns(rem0) {
+    const opts = runOptions(), rem = { ...rem0 };
+    const ids = Object.keys(rem).map(Number);
+    for (let step = 0; step < 5000; step++) {
+      let best = null, bv = 0;
+      for (const o of opts) {
+        let v = 0;
+        for (const id of ids) if (rem[id] > 1e-9 && o.y[id]) v += Math.min(rem[id], o.y[id]) / rem0[id];
+        // високий режим коштує поліматеріал — за рівного виходу беремо безкоштовний
+        if (o.mode === "ph") v *= 0.999;
+        if (v > bv) { bv = v; best = o; }
+      }
+      if (!best) break;
+      best.n++;
+      for (const id of ids) if (best.y[id]) rem[id] -= best.y[id];
+    }
+    const missing = ids.filter((id) => rem[id] > 1e-9 && !opts.some((o) => o.y[id]));
+    return { runs: opts.filter((o) => o.n).sort((a, b) => a.gi - b.gi || a.t - b.t || b.n - a.n), missing };
+  }
+
+  const numIn = (val, onSet, attrs = {}) => {
+    const el = h("input", { type: "number", min: "0", step: "1", value: String(val), class: "numin", ...attrs });
+    el.addEventListener("change", () => onSet(Math.max(0, Math.floor(+el.value || 0))));
+    return el;
+  };
+  const r1 = (x) => String(+x.toFixed(1)).replace(".", ",");
+
+  function renderPlan() {
+    const box = $("#plan-main"), side = $("#plan-side");
+    // налаштування: режими й рівні
+    put(side, h("h3", {}, "Куди можу ходити"),
+      h("div", { class: "chips" }, RUN_MODES.map(([m, label]) => h("label", { class: "check" },
+        h("input", { type: "checkbox", checked: PL.modes[m] ? "checked" : null, onchange: (e) => { PL.modes[m] = e.target.checked; savePlan(); renderPlan(); } }),
+        " " + label))),
+      h("p", { class: "muted small" }, "Високий режим забирає поліматеріал на вході: 1 / 2 / 3 шт. у галереях 1 / 2 / 3."),
+      h("h4", {}, "Рівні"),
+      D.galleries.map((g) => h("div", { class: "chips" }, g.tiers.map((x, t) => {
+        const k = code(g, t);
+        return h("button", { class: "tchip" + (PL.off[k] ? "" : " on"), title: `${g.name} · ${x}`,
+          onclick: () => { if (PL.off[k]) delete PL.off[k]; else PL.off[k] = 1; savePlan(); renderPlan(); } }, k);
+      }))),
+      h("p", { class: "muted small" }, "Вимкни рівні, куди персонаж не може зайти чи не хоче ходити."),
+      h("p", { class: "muted small" }, "План зберігається лише в цьому браузері."));
+
+    if (!PL.items.length) {
+      put(box, h("h3", {}, "План порожній"),
+        h("p", {}, "Відкрий ", h("a", { onclick: () => go("#craft") }, "Крафт"), ", обери річ і натисни «+ До плану». " +
+          "Тут з'явиться, скільки яких матеріалів треба, з яких босів і скільки заходів знадобиться."));
+      return;
+    }
+    const { need, loose, crafts } = planNeeds();
+    const ids = Object.keys(need).map(Number);
+    const bossSrc = (id) => (SRC[id] || []).some((s) => !s.mob);
+    const rem = {}, buy = [], other = [];
+    for (const id of ids) {
+      const r = Math.max(0, need[id] - (PL.have[id] || 0));
+      if (!r) continue;
+      if (PL.buy[id]) buy.push(id);
+      else if (!bossSrc(id)) other.push(id);
+      else rem[id] = r;
+    }
+    const { runs, missing } = planRuns(rem);
+    const total = runs.reduce((s, o) => s + o.n, 0);
+    const poly = runs.reduce((s, o) => s + (o.mode === "ph" ? o.n * (o.gi + 1) : 0), 0);
+    const got = {};
+    for (const o of runs) for (const id in o.y) got[id] = (got[id] || 0) + o.y[id] * o.n;
+
+    // речі в плані
+    const itemsEl = PL.items.map((e, i) => {
+      const ch = chainItems(e.t);
+      const sel = h("select", { title: "З чого починати: якщо річ нижчого рівня вже є, її ланцюжок не рахується" },
+        h("option", { value: "" }, "з нуля (весь ланцюжок)"),
+        ch.slice(1).map((x) => h("option", { value: x, selected: x === e.stop ? "selected" : null }, "вже маю: " + item(x).n)));
+      sel.addEventListener("change", () => { e.stop = sel.value ? +sel.value : null; savePlan(); renderPlan(); });
+      return h("div", { class: "plan-it" },
+        h("span", { class: "chain-it", onclick: () => { const at = CELL[e.t]; go(`#craft/${at.ki}/${at.ti}/${at.ci}`); } }, icon(e.t), nameEl(e.t)),
+        h("span", { class: "tag" }, `${skillOf(e.t)} рів. ${cellOf(e.t)?.lv ?? "?"}`),
+        h("span", { class: "plan-n" }, "×", numIn(e.n, (v) => { if (v) e.n = v; else PL.items.splice(i, 1); savePlan(); renderPlan(); })),
+        ch.length > 1 ? sel : null,
+        h("button", { class: "linkbtn", onclick: () => { PL.items.splice(i, 1); savePlan(); renderPlan(); } }, "прибрати"));
+    });
+
+    // матеріали
+    const order = ids.sort((a, b) => (a === POLY) - (b === POLY) || isCommon(a) - isCommon(b) || need[b] - need[a]);
+    const matRow = (id) => {
+      const have = PL.have[id] || 0, r = Math.max(0, need[id] - have);
+      const s = (SRC[id] || []).find((x) => !x.mob);
+      // звідки — захід плану, що дає цього матеріалу найбільше (і з якого боса)
+      let best = null, bv = 0;
+      for (const o of runs) for (const { b, mid } of o.bosses) {
+        const d = D.monsters[mid].d.find((x) => x.id === id), v = d ? d.e * o.n : 0;
+        if (v > bv) { bv = v; best = { o, b }; }
+      }
+      const from = best ? `${best.b.name} · ${code(best.o.g, best.o.t)} ${RUN_MODES.find((x) => x[0] === best.o.mode)[1]}` : s ? srcLabel(s) : null;
+      return h("tr", { class: r ? "" : "done" },
+        h("td", {}, h("div", { class: "tn", onclick: () => go("#items/" + id) }, icon(id), nameEl(id))),
+        h("td", { class: "num" }, need[id]),
+        h("td", { class: "num" }, numIn(have, (v) => { if (v) PL.have[id] = v; else delete PL.have[id]; savePlan(); renderPlan(); })),
+        h("td", { class: "num" + (r ? " lack" : "") }, r ? r : "✓"),
+        h("td", { class: "c" }, h("input", { type: "checkbox", title: "Куплю / дістану сам — не фармити з босів", checked: PL.buy[id] ? "checked" : null,
+          onchange: (ev) => { if (ev.target.checked) PL.buy[id] = 1; else delete PL.buy[id]; savePlan(); renderPlan(); } })),
+        h("td", { class: "small muted" }, id === POLY ? "плавиться з т3-ресурсів" : PL.buy[id] ? "куплю" :
+          from ? from + (r && got[id] ? ` · ≈${r1(got[id])} за план` : "") : isCommon(id) ? "звичайні моби" : "—"));
+    };
+    const commons = ids.filter((id) => isCommon(id) && !PL.buy[id]);
+
+    // заходи
+    const runEl = (o) => {
+      const useful = o.bosses.map(({ b, mid }) => ({ b, mid, d: D.monsters[mid].d.filter((d) => rem[d.id]) })).filter((x) => x.d.length);
+      const skip = o.bosses.length - useful.length;
+      return h("div", { class: "run" },
+        h("div", { class: "run-h" }, h("a", { onclick: () => go(mapHash(o.gi, o.mode === "solo" ? "solo" : "party", o.t)) },
+          h("b", {}, code(o.g, o.t)), ` ${RUN_MODES.find((x) => x[0] === o.mode)[1]}`),
+          h("span", { class: "run-n" }, `≈ ${o.n} ${o.n % 10 === 1 && o.n % 100 !== 11 ? "захід" : o.n % 10 >= 2 && o.n % 10 <= 4 && (o.n % 100 < 10 || o.n % 100 >= 20) ? "заходи" : "заходів"}`)),
+        o.mode === "ph" ? h("div", { class: "muted small" }, `Вхід: поліматеріал ×${o.gi + 1} за захід (разом ${o.n * (o.gi + 1)}).`) : null,
+        h("ul", { class: "q-need" }, useful.map((x) => h("li", {},
+          h("a", { onclick: () => go(mapHash(o.gi, o.mode === "solo" ? "solo" : "party", o.t, x.b.key)) }, x.b.name), " — ",
+          x.d.map((d, k) => [k ? ", " : "", h("span", { class: "mini", title: `${item(d.id).n}: у середньому ${r1(d.e)} за вбивство`, onclick: () => go("#items/" + d.id) }, icon(d.id), `≈${r1(d.e)}`)])))),
+        skip ? h("div", { class: "muted small" }, `Інших босів тут (${skip}) для плану можна не бити.`) : null);
+    };
+
+    put(box,
+      h("div", { class: "cmp-h" }, h("h3", {}, "Речі в плані"),
+        h("button", { class: "linkbtn", onclick: () => { if (confirm("Очистити весь план (речі й наявні матеріали)?")) { PL.items = []; PL.have = {}; savePlan(); renderPlan(); } } }, "очистити план")),
+      itemsEl,
+      h("p", { class: "muted small" }, `Разом крафтів: ${crafts}. Ланцюжок для розбору береться той, що обрано в «Повному ланцюжку» речі.`),
+      Object.keys(loose).length ? h("div", { class: "note" }, "Ще треба розібрати речі не з цих котлів: ",
+        Object.entries(loose).map(([id, n], k) => [k ? ", " : "", nameEl(+id, ` ×${n}`)])) : null,
+
+      h("h3", {}, "Заходи"),
+      runs.length ? [
+        h("p", {}, h("b", {}, `Разом ≈ ${total}`), " заходів" + (poly ? `, поліматеріалу на вхід — ${poly}` : "") + "."),
+        runs.map(runEl),
+        h("p", { class: "muted small" }, "Це середнє за шансами дропу: на практиці може знадобитися і менше, і помітно більше заходів, " +
+          "особливо для рідкісних матеріалів. Підбір жадібний: щоразу береться захід, що закриває найбільше нестачі."),
+      ] : h("p", { class: "muted" }, Object.keys(rem).length ? "Немає дозволених режимів чи рівнів, де падає потрібне." : "З босів більше нічого не треба."),
+      missing.length ? h("div", { class: "note" }, "Не падає на дозволених режимах і рівнях: ",
+        missing.map((id, k) => [k ? ", " : "", nameEl(id)])) : null,
+
+      h("div", { class: "cmp-h" }, h("h3", {}, "Матеріали"),
+        commons.length ? h("button", { class: "linkbtn", title: "Матеріали, що падають і зі звичайних мобів, зазвичай простіше купити",
+          onclick: () => { commons.forEach((id) => { PL.buy[id] = 1; }); savePlan(); renderPlan(); } }, "звичайні (з мобів) — куплю") : null),
+      h("div", { class: "table-wrap" }, h("table", { class: "dtab plan-mats" },
+        h("tr", {}, h("th", {}, "Матеріал"), h("th", {}, "треба"), h("th", {}, "є"), h("th", {}, "бракує"), h("th", { title: "Куплю / не фармлю" }, "куплю"), h("th", {}, "звідки")),
+        order.map(matRow))),
+      other.length || buy.length ? h("p", { class: "muted small" }, "Позначені «куплю» і ті, що не падають з босів, у заходи не рахуються.") : null);
+  }
+
   function route() {
     // пішли з мапи на іншу вкладку — запам'ятати, куди повертатись (адреса й вибране в панелі)
     if (prevHash.startsWith("#map") && !location.hash.startsWith("#map")) lastMap = { hash: prevHash, sel: selObj && { ...selObj, hash: prevHash } };
     prevHash = location.hash;
     const [page, ...a] = (location.hash.slice(1) || "start").split("/");
     const n = (v, d) => (v === undefined || v === "" || isNaN(+v) ? d : +v);
-    let name = ["start", "map", "craft", "items"].includes(page) ? page : page === "bosses" ? "items" : "start";
+    let name = ["start", "map", "craft", "items", "plan"].includes(page) ? page : page === "bosses" ? "items" : "start";
     if (page === "bosses") { st.ig = +a[0] || 0; a.length = 0; }  // стара вкладка «Боси й дроп» → таблиця матеріалів
     document.querySelectorAll(".page").forEach((p) => p.classList.toggle("on", p.id === "page-" + name));
     document.querySelectorAll("#tabs a").forEach((t) => t.classList.toggle("on", t.getAttribute("href").split("/")[0] === "#" + name));
@@ -1015,6 +1237,8 @@
       st.mt = st.mg === null ? null : n(a[2], null); st.sel = a[3] || null; renderMap();
     } else if (name === "craft") {
       st.ck = n(a[0], st.ck); st.ct = n(a[1], 0); st.cs = a[2] === undefined ? null : +a[2]; renderCraft();
+    } else if (name === "plan") {
+      renderPlan();
     } else if (name === "items") {
       if (a[0] && a[0][0] === "g") { st.ig = +a[0].slice(1) || 0; a[0] = null; }
       st.item = a[0] ? +a[0] : null;
