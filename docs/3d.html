@@ -75,11 +75,16 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MapControls } from "three/addons/controls/MapControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { clone as skClone } from "three/addons/utils/SkeletonUtils.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+// моделі стиснені (tools/compress_3d.py): галереї — Draco, боси/моби/об'єкти — meshopt
+const draco = new DRACOLoader().setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/");
+const gltfLoader = () => new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
 import { fxReady, fxMap, fxStart, fxUpdate } from "./3d/fx.js?v=3";   // ефекти вмінь (tools/export_fx.py)
 fxReady();
 
 const D = window.DATA;
-const MODEL_V = 22;   // версія файлів моделей (кеш браузера)
+const MODEL_V = 23;   // версія файлів моделей (кеш браузера)
 const $ = (s) => document.querySelector(s);
 
 // стан: галерея (0…2), режим, рівень — з адреси #g/mode/tier, як на мапі
@@ -231,7 +236,7 @@ function loadModel() {
     if (st.sel) setTimeout(() => focusBoss(st.sel), 50);   // відкрито з вибраним босом — одразу до нього
   };
   if (cache[key]) return show(cache[key]);
-  new GLTFLoader().load(`3d/${key}.glb?v=${MODEL_V}`, (gltf) => {
+  gltfLoader().load(`3d/${key}.glb?v=${MODEL_V}`, (gltf) => {
     const m = gltf.scene;
     m.traverse((o) => {
       if (o.isMesh) {
@@ -329,7 +334,7 @@ function addBossModel(file, x, y, z, yawDeg, key, scale, ground, group = bossGro
   if (c && c.scene) return put(c);
   if (c) { c.push(put); return; }
   bossModelCache[file] = [put];
-  new GLTFLoader().load(`3d/boss/${file}.glb?v=${MODEL_V}`, (g) => {
+  gltfLoader().load(`3d/boss/${file}.glb?v=${MODEL_V}`, (g) => {
     const waiting = bossModelCache[file];
     bossModelCache[file] = { scene: g.scene, animations: g.animations };
     for (const f of waiting) f(bossModelCache[file]);
