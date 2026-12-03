@@ -80,11 +80,11 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 // моделі стиснені (tools/compress_3d.py): галереї — Draco, боси/моби/об'єкти — meshopt
 const draco = new DRACOLoader().setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/");
 const gltfLoader = () => new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
-import { fxReady, fxMap, fxStart, fxUpdate, fxViewport } from "./3d/fx.js?v=11";   // ефекти вмінь (tools/export_fx.py)
+import { fxReady, fxMap, fxStart, fxUpdate, fxViewport } from "./3d/fx.js?v=16";   // ефекти вмінь (tools/export_fx.py)
 fxReady();
 
 const D = window.DATA;
-const MODEL_V = 23;   // версія файлів моделей (кеш браузера)
+const MODEL_V = 24;   // версія файлів моделей (кеш браузера)
 const $ = (s) => document.querySelector(s);
 
 // стан: галерея (0…2), режим, рівень — з адреси #g/mode/tier, як на мапі
@@ -186,6 +186,7 @@ function addFloorCut(mat) {
 let model = null, center = [0, 0, 0], box = new THREE.Box3();
 const cache = {};
 const bossGroup = new THREE.Group();
+window.__xx = { scene, bossGroup, camera, THREE, get controls() { return controls; } };   // DEBUG
 scene.add(bossGroup);
 
 function seg(el, opts, cur, pick) {
@@ -286,7 +287,7 @@ function playFamily(o, fam) {
     const a = mixer.clipAction(seq[k]); a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = fam === "смерть"; a.play();
     // ефекти цієї фази дії (з .ecm моделі: який .gfx, на якому гачку, з якої мілісекунди)
     const m = fxMap(o.userData.file), evs = m && m.acts && m.acts[seq[k].name];
-    if (evs) for (const ev of evs) fxStart(o.userData.inner, ev);
+    if (evs) for (const ev of evs) fxStart(o.userData.inner, ev, false, seq[k].duration * 1000);
   };
   o.userData.onFin = () => {
     k++;

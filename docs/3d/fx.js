@@ -3,7 +3,7 @@
 // (позиція, колір, масштаб). Світло, звук, моделі, шлейфи й блискавки — не відтворюємо (шлейф/блискавка — сяйвом).
 import * as THREE from "three";
 
-const V = 10;
+const V = 16;
 let FX = null, MAP = null, loading = null;
 export function fxReady() {
   if (!loading) loading = Promise.all([
@@ -42,6 +42,15 @@ const PFRAG = `#include <common>
     gl_FragColor = t * vC; if (gl_FragColor.a < 0.01) discard; }`;
 
 const lerp = (a, b, f) => a + (b - a) * f;
+// змішування як у грі: коефіцієнти Direct3D (bl = [Src, Dest]); без bl — SRCALPHA / ONE (адитивне)
+const D3DB = [null, THREE.ZeroFactor, THREE.OneFactor, THREE.SrcColorFactor, THREE.OneMinusSrcColorFactor, THREE.SrcAlphaFactor,
+  THREE.OneMinusSrcAlphaFactor, THREE.DstAlphaFactor, THREE.OneMinusDstAlphaFactor, THREE.DstColorFactor, THREE.OneMinusDstColorFactor];
+function blend(mat, e) {
+  const [sb, db] = e.bl || [5, 2];
+  mat.blending = THREE.CustomBlending; mat.blendEquation = THREE.AddEquation;
+  mat.blendSrc = D3DB[sb] ?? THREE.SrcAlphaFactor; mat.blendDst = D3DB[db] ?? THREE.OneFactor;
+  return mat;
+}
 const MAXP = 120;
 
 // стан ключових точок елемента в момент t (мс від старту елемента)
@@ -92,9 +101,8 @@ class Emitter {
     g.setAttribute("pc", new THREE.BufferAttribute(this.col, 4));
     g.setAttribute("ps", new THREE.BufferAttribute(this.size, 1));
     g.setDrawRange(0, 0);
-    const m = new THREE.ShaderMaterial({ vertexShader: PVERT, fragmentShader: PFRAG, transparent: true, depthWrite: false,
-      blending: e.add ? THREE.AdditiveBlending : THREE.NormalBlending,
-      uniforms: { map: { value: e.tex ? texRaw(e.tex) : null }, hasMap: { value: !!e.tex }, uVH: fxViewport } });
+    const m = blend(new THREE.ShaderMaterial({ vertexShader: PVERT, fragmentShader: PFRAG, transparent: true, depthWrite: false,
+      uniforms: { map: { value: e.tex ? texRaw(e.tex) : null }, hasMap: { value: !!e.tex }, uVH: fxViewport } }), e);
     this.obj = new THREE.Points(g, m); this.obj.frustumCulled = false;
     root.add(this.obj);
   }
@@ -191,31 +199,78 @@ class Emitter {
   dispose() { this.obj.geometry.dispose(); this.obj.material.dispose(); this.obj.removeFromParent(); }
 }
 
+// Блискавка (150): ламана через точки pts (у системі ефекту, Z дзеркальний), на кожному відрізку segs зламів зі
+// зсувом до amp; дві схрещені стрічки шириною w (видно з будь-якого боку); текстура — 4 рядки блискавок, щоразу
+// випадковий; перемальовується кожні iv мс
+function makeBolt(e, m) {
+  const pts = (e.pts || [[0, 0, 0], [0, 0, 1]]).map((p) => new THREE.Vector3(p[0], p[1], -p[2]));
+  const n = Math.max(2, (pts.length - 1) * Math.max(2, e.segs || 10) + 1);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 4 * 3), 3));
+  g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(n * 4 * 2), 2));
+  const idx = [];
+  for (let s = 0; s < 2; s++) for (let i = 0; i < n - 1; i++) {
+    const a = s * n * 2 + i * 2;
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  g.setIndex(idx);
+  const mesh = new THREE.Mesh(g, m);
+  mesh.frustumCulled = false;
+  mesh.userData.bolt = { pts, n, last: -1e9 };
+  return mesh;
+}
+const _d = new THREE.Vector3(), _s1 = new THREE.Vector3(), _s2 = new THREE.Vector3(), _up = new THREE.Vector3();
+function boltShape(mesh, e) {
+  const { pts, n } = mesh.userData.bolt, per = (n - 1) / (pts.length - 1);
+  const pos = mesh.geometry.attributes.position.array, uv = mesh.geometry.attributes.uv.array;
+  const w = (e.w || 0.1) / 2, amp = e.amp || 0.1, row = Math.floor(Math.random() * 4);
+  const line = [];
+  for (let i = 0; i < n; i++) {
+    const k = Math.min(pts.length - 2, Math.floor(i / per)), f = i / per - k;
+    const p = pts[k].clone().lerp(pts[k + 1], f);
+    if (i > 0 && i < n - 1) p.add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(amp * 2));
+    line.push(p);
+  }
+  for (let i = 0; i < n; i++) {
+    _d.subVectors(line[Math.min(n - 1, i + 1)], line[Math.max(0, i - 1)]).normalize();
+    _up.set(0, 1, 0); if (Math.abs(_d.y) > 0.9) _up.set(1, 0, 0);
+    _s1.crossVectors(_d, _up).normalize(); _s2.crossVectors(_d, _s1).normalize();
+    [_s1, _s2].forEach((side, s) => {
+      const b = (s * n * 2 + i * 2) * 3, t = (s * n * 2 + i * 2) * 2, u = i / (n - 1);
+      pos[b] = line[i].x + side.x * w; pos[b + 1] = line[i].y + side.y * w; pos[b + 2] = line[i].z + side.z * w;
+      pos[b + 3] = line[i].x - side.x * w; pos[b + 4] = line[i].y - side.y * w; pos[b + 5] = line[i].z - side.z * w;
+      uv[t] = u; uv[t + 1] = 1 - row / 4; uv[t + 2] = u; uv[t + 3] = 1 - (row + 1) / 4;
+    });
+  }
+  mesh.geometry.attributes.position.needsUpdate = mesh.geometry.attributes.uv.needsUpdate = true;
+}
+
 class Fx {
   // fid — ефект; root — куди кріпити (гачок моделі); scale; loop — повторювати (аура)
-  constructor(fid, root, scale, loop) {
-    this.def = FX[fid]; this.t = 0; this.loop = loop; this.done = false;
+  // max — після цієї мс ефект більше не випромінює й не показує елементів (кінець фази дії), частинки догорають
+  constructor(fid, root, scale, loop, max = 0) {
+    this.fid = fid; this.def = FX[fid]; this.t = 0; this.loop = loop; this.done = false; this.max = max;
     this.root = new THREE.Group(); this.root.scale.setScalar(scale * (this.def ? this.def.s || 1 : 1));
     root.add(this.root);
     this.items = (this.def ? this.def.e : []).map((e) => this.makeEl(e));
   }
   makeEl(e) {
     const it = { e, dur: elDur(e) * (e.rep > 1 ? e.rep : 1), node: null, em: null, kids: null };
-    if (e.t === 200 && FX[e.fx]) { it.grp = new THREE.Group(); this.root.add(it.grp); it.kids = new Fx(e.fx, it.grp, 1, this.loop || e.rep < 0); }
+    if (e.t === 200 && FX[e.fx]) { it.grp = new THREE.Group(); this.root.add(it.grp); it.kids = new Fx(e.fx, it.grp, 1, this.loop || e.rep < 0, this.max ? this.max - (e.st || 0) : 0); }
     else if (e.shape) it.em = new Emitter(e, this.root);
     else {
-      const mat = (e.t === 101 || e.t === 110 || e.t === 150 || e.t === 180 ? THREE.SpriteMaterial : THREE.MeshBasicMaterial);
-      const m = new mat({ map: e.tex ? tex(e.tex) : null, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-        blending: e.add ? THREE.AdditiveBlending : THREE.NormalBlending });
-      if (e.t === 101 || e.t === 110 || e.t === 150 || e.t === 180) { it.node = new THREE.Sprite(m); it.w = e.w || 1; it.h = e.h || 1; }
+      const mat = (e.t === 101 || e.t === 110 || e.t === 180 ? THREE.SpriteMaterial : THREE.MeshBasicMaterial);
+      const m = blend(new mat({ map: e.tex ? tex(e.tex) : null, transparent: true, depthWrite: false, side: THREE.DoubleSide }), e);
+      if (e.t === 101 || e.t === 110 || e.t === 180) { it.node = new THREE.Sprite(m); it.w = e.w || 1; it.h = e.h || 1; }
+      else if (e.t === 150) it.node = makeBolt(e, m);
       else if (e.t === 140) {
         // кільце: стінка висотою hh навколо осі Y; Pitch — нахил стінки (конус розширюється догори)
         const r = e.r || 1, h = Math.max(e.hh || 0.01, 0.01), top = Math.max(0.01, r - h * Math.tan(e.pt || 0));
         const g = new THREE.CylinderGeometry(top, r, h, 32, 1, true); // OrgAtCenter — центр по висоті
         it.node = new THREE.Mesh(g, m);
       }
-      // 3D-декаль (100) — візерунок, що в системі ефекту лежить горизонтально (площина XZ)
-      else { const g = new THREE.PlaneGeometry(e.w || 1, e.h || 1); g.rotateX(-Math.PI / 2); it.node = new THREE.Mesh(g, m); }
+      // 3D-декаль (100): прямокутник у площині XY системи ефекту; покласти на підлогу — справа ключової точки (Direction)
+      else it.node = new THREE.Mesh(new THREE.PlaneGeometry(e.w || 1, e.h || 1), m);
       it.node.visible = false; this.root.add(it.node);
     }
     return it;
@@ -226,7 +281,7 @@ class Fx {
     for (const it of this.items) {
       const e = it.e, lt = this.t - (e.st || 0);
       const infinite = !isFinite(it.dur) || e.rep < 0 || this.loop;
-      const active = lt >= 0 && (infinite || lt < it.dur);
+      const active = lt >= 0 && (infinite || lt < it.dur) && !(this.max && this.t > this.max);
       const tt = isFinite(elDur(e)) ? (lt % elDur(e)) : lt;
       const s = active ? kpState(e, Math.max(0, tt)) : null;
       if (it.kids) {
@@ -243,14 +298,17 @@ class Fx {
           if (it.node.isSprite) { it.node.scale.set(it.w * s.s, it.h * s.s, 1); m.rotation = s.r; }
           else {
             it.node.scale.setScalar(s.s); it.node.quaternion.set(-s.q[0], -s.q[1], s.q[2], s.q[3]);
-            if (s.r && (e.t === 100 || e.t === 140)) it.node.rotateY(-s.r);
+            const bt = it.node.userData.bolt;
+            if (bt && this.t - bt.last >= (e.iv || 100)) { bt.last = this.t; boltShape(it.node, e); }
+            if (s.r && e.t === 100) it.node.rotateZ(-s.r);        // обертання навколо нормалі декалі
+            else if (s.r && e.t === 140) it.node.rotateY(-s.r);   // кільце — навколо своєї осі
           }
           alive = true;
         }
       }
       if (lt < 0) alive = true;
     }
-    if (!alive && !this.loop) this.done = true;
+    if (!alive && (!this.loop || (this.max && this.t > this.max))) this.done = true;
     return !this.done;
   }
   dispose() {
@@ -260,18 +318,25 @@ class Fx {
 }
 
 const live = new Set();
-// запустити ефект на моделі: hook — назва гачка (HH_Head…); якщо гачка немає — у центрі моделі на висоті off
-export function fxStart(model, ev, loop = false) {
+// запустити ефект на моделі: hook — назва гачка (HH_Head…); якщо гачка немає — від початку моделі, зсув off
+// loop — постійний ефект моделі; dur — скільки мс триває фаза дії (ефект дії з TimeSpan −1 живе до її кінця)
+export function fxStart(model, ev, loop = false, dur = 0) {
   if (!FX || !FX[ev.fx]) return null;
   let root = ev.hook ? model.getObjectByName(ev.hook) : null;
   const holder = new THREE.Group();
-  if (!root) { root = model; holder.position.set(0, 1, 0); }
+  if (!root) root = model;                       // без гачка — від початку моделі (біля ніг), як у грі
   const o = ev.off || [0, 0, 0];
   holder.position.add(new THREE.Vector3(o[0], o[1], -o[2]));
   root.add(holder);
   // GfxRelToECM = 0 (майже завжди): розмір ефекту не залежить від масштабу моделі (BoneScale) — компенсуємо
-  if (!ev.rel) { root.updateWorldMatrix(true, false); const ws = new THREE.Vector3(); root.getWorldScale(ws); holder.scale.setScalar(1 / (ws.x || 1)); }
-  const fx = new Fx(ev.fx, holder, ev.sc || 1, loop || ev.span === -1);
+  // гачки кісток бувають з нерівномірним масштабом (BoneScale) — без поосьової компенсації ефект розтягувався б
+  // в лінію; з GfxRelToECM ефект росте разом із моделлю (її загальний масштаб)
+  root.updateWorldMatrix(true, false);
+  const ws = new THREE.Vector3(); root.getWorldScale(ws);
+  const k = ev.rel ? (() => { const m = new THREE.Vector3(); model.getWorldScale(m); return Math.abs(m.x) || 1; })() : 1;
+  holder.scale.set(k / (Math.abs(ws.x) || 1), k / (Math.abs(ws.y) || 1), k / (Math.abs(ws.z) || 1));
+  const max = loop ? 0 : ev.span > 0 ? ev.span : Math.max(400, dur - (ev.t || 0));
+  const fx = new Fx(ev.fx, holder, ev.sc || 1, loop, max);
   fx.holder = holder; fx.delay = (ev.t || 0) / 1000;
   live.add(fx);
   return fx;
@@ -286,3 +351,8 @@ export function fxUpdate(dt) {
   }
 }
 export const fxCount = () => live.size;
+// для налагодження: живі ефекти (який .gfx, на якому гачку, чия модель)
+export const fxLive = () => [...live].map((f) => {
+  let o = f.holder; while (o && !(o.userData && o.userData.pick)) o = o.parent;
+  return { fx: f.fid, hook: f.holder.parent && f.holder.parent.name, who: o && o.userData.pick.key, t: Math.round(f.t), max: f.max, loop: f.loop };
+});
