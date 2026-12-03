@@ -3,7 +3,7 @@
 // (позиція, колір, масштаб). Світло, звук, моделі, шлейфи й блискавки — не відтворюємо (шлейф/блискавка — сяйвом).
 import * as THREE from "three";
 
-const V = 2;
+const V = 6;
 let FX = null, MAP = null, loading = null;
 export function fxReady() {
   if (!loading) loading = Promise.all([
@@ -15,13 +15,30 @@ export const fxMap = (file) => (MAP && MAP[file]) || null;
 
 const texCache = {};
 const tex = (id) => texCache[id] || (texCache[id] = new THREE.TextureLoader().load(`3d/fx/t/${id}.png`, (t) => { t.colorSpace = THREE.SRGBColorSpace; }));
+// для частинок (власний шейдер без перетворення кольору на виході) — «сирі» значення, як у грі; з sRGB-декодуванням
+// темні текстури вогню ставали ще вп'ятеро темнішими й частинок майже не було видно
+const rawCache = {};
+const texRaw = (id) => rawCache[id] || (rawCache[id] = new THREE.TextureLoader().load(`3d/fx/t/${id}.png`));
 
 // --- частинки: один Points на випромінювач, атрибути колір (rgba) і розмір ---
-const PVERT = `attribute vec4 pc; attribute float ps; varying vec4 vC;
+// розмір частинки — у метрах простору ефекту: × масштаб вузла (світовий) × проєкція (px на метр на відстані 1)
+// 3d.html малює з логарифмічним буфером глибини: свій шейдер мусить писати глибину так само (logdepthbuf…),
+// інакше частинки програють тест глибини й не видно жодної
+const PVERT = `#include <common>
+  #include <logdepthbuf_pars_vertex>
+  attribute vec4 pc; attribute float ps; varying vec4 vC; uniform float uVH;
   void main() { vC = pc; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
-    gl_PointSize = ps * 300.0 / max(-mv.z, 0.1); }`;
-const PFRAG = `uniform sampler2D map; uniform bool hasMap; varying vec4 vC;
-  void main() { vec4 t = hasMap ? texture2D(map, gl_PointCoord) : vec4(1.0, 1.0, 1.0, 1.0 - length(gl_PointCoord - 0.5) * 2.0);
+    #include <logdepthbuf_vertex>
+    float ws = length(modelMatrix[0].xyz);
+    gl_PointSize = clamp(ps * ws * projectionMatrix[1][1] * uVH * 0.5 / max(-mv.z, 0.1), 0.0, 256.0); }`;
+// висота вікна в пікселях (оновлює 3d.html при зміні розміру)
+export const fxViewport = { value: 600 };
+const PFRAG = `#include <common>
+  #include <logdepthbuf_pars_fragment>
+  uniform sampler2D map; uniform bool hasMap; varying vec4 vC;
+  void main() {
+    #include <logdepthbuf_fragment>
+    vec4 t = hasMap ? texture2D(map, gl_PointCoord) : vec4(1.0, 1.0, 1.0, 1.0 - length(gl_PointCoord - 0.5) * 2.0);
     gl_FragColor = t * vC; if (gl_FragColor.a < 0.01) discard; }`;
 
 const lerp = (a, b, f) => a + (b - a) * f;
@@ -65,7 +82,7 @@ class Emitter {
     g.setDrawRange(0, 0);
     const m = new THREE.ShaderMaterial({ vertexShader: PVERT, fragmentShader: PFRAG, transparent: true, depthWrite: false,
       blending: e.add ? THREE.AdditiveBlending : THREE.NormalBlending,
-      uniforms: { map: { value: e.tex ? tex(e.tex) : null }, hasMap: { value: !!e.tex } } });
+      uniforms: { map: { value: e.tex ? texRaw(e.tex) : null }, hasMap: { value: !!e.tex }, uVH: fxViewport } });
     this.obj = new THREE.Points(g, m); this.obj.frustumCulled = false;
     root.add(this.obj);
   }
@@ -112,18 +129,22 @@ class Emitter {
     if (e.shape === "box") { x = r() * ar[0] / 2; y = r() * ar[1] / 2; z = r() * ar[2] / 2; }
     else if (e.shape === "ellipsoid" || e.shape === "cylinder") {
       const t = Math.random() * Math.PI * 2, rr = e.shape === "cylinder" ? 1 : Math.sqrt(Math.random());
-      x = Math.cos(t) * ar[0] * rr; z = Math.sin(t) * ar[2] * rr; y = e.shape === "cylinder" ? r() * ar[1] / 2 : r() * ar[1] * (1 - rr);
+      // AreaSize — повний розмір (як у коробки), тож півосі — половина
+      x = Math.cos(t) * ar[0] / 2 * rr; z = Math.sin(t) * ar[2] / 2 * rr; y = e.shape === "cylinder" ? r() * ar[1] / 2 : r() * ar[1] / 2 * (1 - rr);
     }
     this.pos[i * 3] = st.p[0] + x * s; this.pos[i * 3 + 1] = st.p[1] + y * s; this.pos[i * 3 + 2] = st.p[2] + z * s;
-    // напрям — угору з розкидом кута; швидкість (+ рух від афектора 104)
+    // початкова швидкість: Speed — угору з розкидом Angle; модифікатор 100 — рух у напрямку Dir (у системі ефекту,
+    // Z дзеркальний); 104 — рух від центру випромінювача
     const ang = (e.ang || 0) * Math.random(), th = Math.random() * Math.PI * 2;
-    let spd = e.spd || 0;
-    for (const f of e.aff || []) if ((f.c === 104 || f.c === 100) && f.Vel) spd += f.Vel[0];   // 100 — рух у напрямку, 104 — від центру
-    const dx = Math.sin(ang) * Math.cos(th), dy = Math.cos(ang), dz = Math.sin(ang) * Math.sin(th);
-    const out = e.shape !== "point" && !e.spd && spd ? [x, y, z] : null;      // рух від центру (кільця «вибуху»)
-    const len = out ? Math.hypot(...out) || 1 : 1;
-    const dir = out ? out.map((v) => v / len) : [dx, dy, dz];
-    for (let k = 0; k < 3; k++) this.vel[i * 3 + k] = dir[k] * spd * s;
+    const spd = e.spd || 0;
+    const v = [Math.sin(ang) * Math.cos(th) * spd, Math.cos(ang) * spd, Math.sin(ang) * Math.sin(th) * spd];
+    for (const f of e.aff || []) {
+      const vel = f.Vel ? f.Vel[0] : 0;
+      if (!vel) continue;
+      if (f.c === 100) { const d = f.Dir || [0, 1, 0]; v[0] += d[0] * vel; v[1] += d[1] * vel; v[2] -= d[2] * vel; }
+      else if (f.c === 104) { const len = Math.hypot(x, y, z) || 1; v[0] += x / len * vel; v[1] += y / len * vel; v[2] += z / len * vel; }
+    }
+    for (let k = 0; k < 3; k++) this.vel[i * 3 + k] = v[k] * s;
     const f = Math.random();
     for (let k = 0; k < 4; k++) this.base[i * 4 + k] = lerp(e.c0[k], e.c1[k], f) * st.c[k];
     this.sz0[i] = Math.max(e.pw, e.ph) * lerp(e.s0, e.s1, Math.random()) * s;

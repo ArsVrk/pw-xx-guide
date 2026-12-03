@@ -80,7 +80,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 // моделі стиснені (tools/compress_3d.py): галереї — Draco, боси/моби/об'єкти — meshopt
 const draco = new DRACOLoader().setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/");
 const gltfLoader = () => new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
-import { fxReady, fxMap, fxStart, fxUpdate } from "./3d/fx.js?v=3";   // ефекти вмінь (tools/export_fx.py)
+import { fxReady, fxMap, fxStart, fxUpdate, fxViewport } from "./3d/fx.js?v=7";   // ефекти вмінь (tools/export_fx.py)
 fxReady();
 
 const D = window.DATA;
@@ -138,6 +138,7 @@ renderer.domElement.addEventListener("wheel", () => { if (!controls.zoomToCursor
 function resize() {
   renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  fxViewport.value = innerHeight * renderer.getPixelRatio();
 }
 addEventListener("resize", resize); resize();
 
@@ -254,6 +255,15 @@ function loadModel() {
 // Позиція й поворот: data/bosses.json → place3d {pos: [X, Y] у метрах мапи, yaw: градуси} (виставляється вручну);
 // без place3d — точка появи з npcgen і поворот 0.
 const bossModelCache = {};
+const childrenReady = fetch(`3d/children.json?v=${MODEL_V}`).then((r) => r.ok ? r.json() : {}).catch(() => ({}));
+const fileCache = {};
+function loadModelFile(file, cb) {                 // проста кешована завантажувалка (для дочірніх моделей)
+  const c = fileCache[file];
+  if (c && c.scene) return cb(c);
+  if (c) { c.push(cb); return; }
+  fileCache[file] = [cb];
+  gltfLoader().load(`3d/boss/${file}.glb?v=${MODEL_V}`, (g) => { const w = fileCache[file]; fileCache[file] = g; for (const f of w) f(g); });
+}
 const animated = new Set();          // моделі з міксером (оновлюються в циклі малювання)
 // «атака 1 — замах» + «атака 1 — удар» → одна дія «атака 1»; службові (стоїть, іде…) — окремо
 const BASIC = ["стоїть", "відпочиває", "насторожі", "іде", "біжить", "отримує удар", "смерть"];
@@ -321,6 +331,18 @@ function addBossModel(file, x, y, z, yawDeg, key, scale, ground, group = bossGro
     if (info) o.userData.pick = info;
     if (mixer) { Object.assign(o.userData, { mixer, idle, anims }); animated.add(o); }
     group.add(o);
+    // дочірні моделі (зброя з .ecm): у гачок батька HH_…, гачок дитини CC_… суміщаємо з ним (обернена матриця)
+    childrenReady.then((CH) => {
+      for (const ch of CH[file] || []) {
+        const hh = inner.getObjectByName(ch.hh);
+        if (!hh) continue;
+        loadModelFile(ch.m, (g) => {
+          const kid = g.scene.clone();
+          if (ch.cc) { kid.matrixAutoUpdate = false; kid.matrix.fromArray(ch.cc).invert(); }
+          hh.add(kid);
+        });
+      }
+    });
     if (mixer) {
       Object.assign(o.userData, { file, inner });
       // постійні ефекти моделі (світіння, вогонь на лапах…) — на гачках, по колу
