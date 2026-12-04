@@ -1074,22 +1074,47 @@
     return out;
   }
   function planRuns(rem0) {
-    const opts = runOptions(), rem = { ...rem0 };
-    const ids = Object.keys(rem).map(Number);
-    for (let step = 0; step < 5000; step++) {
-      let best = null, bv = 0;
-      for (const o of opts) {
-        let v = 0;
-        for (const id of ids) if (rem[id] > 1e-9 && o.y[id]) v += Math.min(rem[id], o.y[id]) / rem0[id];
-        // високий режим коштує поліматеріал — за рівного виходу беремо безкоштовний
-        if (o.mode === "ph") v *= 0.999;
-        if (v > bv) { bv = v; best = o; }
+    const opts = runOptions();
+    const ids = Object.keys(rem0).map(Number);
+    const key = (o) => `${o.gi}/${o.t}/${o.mode}`;
+    // жадібно: щоразу захід, що закриває найбільшу частку нестачі; ban — заходи, яких не брати
+    const greedy = (ban) => {
+      const rem = { ...rem0 }, n = new Map();
+      for (let step = 0; step < 5000; step++) {
+        let best = null, bv = 0;
+        for (const o of opts) {
+          if (ban.has(key(o))) continue;
+          let v = 0;
+          for (const id of ids) if (rem[id] > 1e-9 && o.y[id]) v += Math.min(rem[id], o.y[id]) / rem0[id];
+          // високий режим коштує поліматеріал — за рівного виходу беремо безкоштовний
+          if (o.mode === "ph") v *= 0.999;
+          if (v > bv) { bv = v; best = o; }
+        }
+        if (!best) break;
+        n.set(best, (n.get(best) || 0) + 1);
+        for (const id of ids) if (best.y[id]) rem[id] -= best.y[id];
       }
-      if (!best) break;
-      best.n++;
-      for (const id of ids) if (best.y[id]) rem[id] -= best.y[id];
+      const left = ids.filter((id) => rem[id] > 1e-9).length;
+      let total = 0, poly = 0;
+      for (const [o, k] of n) { total += k; if (o.mode === "ph") poly += k * (o.gi + 1); }
+      return { n, rem, left, total, poly };
+    };
+    // доливки: жадібний під кінець добирає залишки будь-яким заходом (напр. один захід соло, хоча той самий бос є
+    // в паті, куди й так ходимо). Пробуємо прибрати кожен обраний захід: якщо заходів і поліматеріалу не більше — геть
+    const ban = new Set();
+    let cur = greedy(ban);
+    for (let changed = true; changed;) {
+      changed = false;
+      const used = [...cur.n.entries()].sort((a, b) => a[1] - b[1]).map(([o]) => o);
+      for (const o of used) {
+        ban.add(key(o));
+        const t = greedy(ban);
+        if (t.left <= cur.left && t.total <= cur.total && t.poly <= cur.poly) { cur = t; changed = true; break; }
+        ban.delete(key(o));
+      }
     }
-    const missing = ids.filter((id) => rem[id] > 1e-9 && !opts.some((o) => o.y[id]));
+    for (const o of opts) o.n = cur.n.get(o) || 0;
+    const missing = ids.filter((id) => cur.rem[id] > 1e-9 && !opts.some((o) => o.y[id]));
     return { runs: opts.filter((o) => o.n).sort((a, b) => a.gi - b.gi || a.t - b.t || b.n - a.n), missing };
   }
 
