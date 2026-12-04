@@ -424,3 +424,4 @@ svg.patrol .pball { stroke: #ff9a2e; stroke-width: 2.5; opacity: .9; }
 .plan-mats tr.muted-row td { color: var(--muted); }
 .plan-mats td a { cursor: pointer; color: var(--gold2); }
 .plan-mats td .tag { margin-left: 5px; }
+.ext-tab td { cursor: default; } .ext-tab a { cursor: pointer; color: var(--gold2); } .ext-tab tr:hover td { background: none; }

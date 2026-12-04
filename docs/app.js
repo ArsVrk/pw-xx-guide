@@ -91,7 +91,9 @@
   const mobSrc = (id) => MOBSRC[id] || [];
   const isCommon = (id) => (SRC[id] || []).some((x) => x.mob);
 
-  const srcLabel = (s) => `${s.mob ? "Звичайні моби" : s.b.name} · ${code(D.galleries[s.gi], s.tier)} ${SRC_MODE[s.mode]}`;
+  // назва боса як у грі: у кожного рівня й режиму своя («Хуанлінь Жорстока / Жахлива / Кривава»); без запису — базова
+  const bName = (b, mid) => (mid !== null && mid !== undefined && D.monsters[mid] ? D.monsters[mid].n : b.name);
+  const srcLabel = (s) => `${s.mob ? "Звичайні моби" : bName(s.b, s.mid)} · ${code(D.galleries[s.gi], s.tier)} ${SRC_MODE[s.mode]}`;
   const srcHash = (s) => (s.mob ? `#items/g${s.gi}` : `#map/${s.gi}/${s.mode === "solo" ? "solo" : "party"}/${s.tier}/${s.b.key}`);
 
   const dropRow = (tid, c, opts = {}) => h("div", {
@@ -404,6 +406,40 @@
   const qHas = (o, f) => f(o) || (o.sub || []).some((x) => qHas(x, f));
   const questsOfNpc = (id) => Object.keys(Q.q).filter((k) => qHas(Q.q[k], (o) => o.giver === id || o.to === id)).map(Number);
   const questsWithMob = (ids) => Object.keys(Q.q).filter((k) => qHas(Q.q[k], (o) => (o.kill || []).some((x) => ids.has(x.mob)))).map(Number);
+  // квести поза данжем (Хроно тощо, Q.ext: [id, група]), де ціль — бос ХХ: [{qid, grp, b, gi, mid, mode, t, path}]
+  // mode: solo / party; високий — якщо бос є лише на високій кількості босів
+  const EXT = (() => {
+    const out = [], where = {};
+    D.galleries.forEach((g, gi) => g.bosses.forEach((b) => ["solo", "party"].forEach((mode) => (b[mode] || []).forEach((mid, t) => {
+      if (mid !== null && mid !== undefined) where[mid] = { b, gi, mode, t };
+    }))));
+    const walk = (o, qid, grp, path) => {
+      for (const k of o.kill || []) if (where[k.mob]) out.push({ qid, grp, mid: k.mob, step: path, ...where[k.mob] });
+      for (const x of o.sub || []) walk(x, qid, grp, x.n || path);
+    };
+    for (const [qid, grp] of Q.ext || []) if (Q.q[qid]) walk(Q.q[qid], qid, grp, "");
+    return out;
+  })();
+  const extWhere = (x) => `${code(D.galleries[x.gi], x.t)} ${x.mode === "solo" ? "соло" : "паті"}` +
+    (x.mode === "party" ? (x.b.high_only ? ", висока кількість босів" : ", середня кількість босів") : "");
+  function extBlock(b) {
+    const rows = EXT.filter((x) => x.b === b);
+    if (!rows.length) return null;
+    return [h("h4", {}, "Квести поза данжем"), rows.map((x) => h("div", { class: "q-row" },
+      h("a", { onclick: () => nav("quest", x.qid) }, qName(Q.q[x.qid])), " ", h("span", { class: "tag" }, x.grp),
+      h("div", { class: "muted small" }, `${D.monsters[x.mid].n} — ${extWhere(x)}`)))];
+  }
+  function renderStartExt() {
+    const box = $("#start-ext");
+    if (!box) return;
+    const groups = [...new Set(EXT.map((x) => x.grp))];
+    put(box, groups.map((grp) => [h("h3", {}, grp), h("div", { class: "table-wrap" }, h("table", { class: "dtab ext-tab" },
+      h("tr", {}, h("th", {}, "Квест"), h("th", {}, "Кого вбити"), h("th", {}, "Де")),
+      EXT.filter((x) => x.grp === grp).map((x, i, arr) => h("tr", {},
+        h("td", {}, i && arr[i - 1].qid === x.qid ? "" : [h("b", {}, qName(Q.q[x.qid])), h("span", { class: "muted small" }, ` ${x.qid}`)]),
+        h("td", {}, h("a", { onclick: () => go(mapHash(x.gi, x.mode, x.t, x.b.key)) }, D.monsters[x.mid].n)),
+        h("td", {}, extWhere(x))))))]));
+  }
   const questList = (ids, title) => ids && ids.length ? [h("h4", {}, title),
     ids.map((id) => h("div", { class: "q-row" }, h("a", { onclick: () => nav("quest", id) }, qName(Q.q[id])),
       Q.q[id].giver ? h("span", { class: "muted small" }, ` — ${Q.npc[Q.q[id].giver] || ""}`) : null))] : null;
@@ -427,7 +463,7 @@
     });
     return out.concat(Object.values(seen)).sort((a, b) => b.c - a.c);
   }
-  const srcLink = (s) => s.boss ? h("a", { onclick: () => navBoss(s.boss.key) }, s.boss.name)
+  const srcLink = (s) => s.boss ? h("a", { onclick: () => navBoss(s.boss.key) }, bName(s.boss, s.mid))
     : h("a", { onclick: () => nav("mob", s.i) }, s.mob);
   const srcInline = (id) => {
     const s = tierSources(id);
@@ -456,7 +492,10 @@
   }
 
   // хто відчиняє / зачиняє ворота: бос (клікабельний) і коли, або вибір у стовпа
-  const glRow = (e) => h("li", {}, e.ctl ? e.ctl : [e.key ? h("a", { onclick: () => navBoss(e.key) }, e.n) : h("b", {}, e.n), ` — ${e.w}`]);
+  const bossByKey = (key) => { for (const g of D.galleries) { const b = g.bosses.find((x) => x.key === key); if (b) return b; } return null; };
+  // ім'я боса з логіки воріт — як у грі на вибраному рівні й режимі
+  const glName = (e) => { const b = e.key && bossByKey(e.key); return b ? bName(b, st.mt !== null && st.mt !== undefined ? mapRecs(b)[st.mt] : null) : e.n; };
+  const glRow = (e) => h("li", {}, e.ctl ? e.ctl : [e.key ? h("a", { onclick: () => navBoss(e.key) }, glName(e)) : h("b", {}, e.n), ` — ${e.w}`]);
   const gateInfo = (o) => o.gl ? [
     o.gl.open.length ? [h("h4", {}, "Відчиняються"), h("ul", { class: "q-need" }, o.gl.open.map(glRow))] : null,
     o.gl.close.length ? [h("h4", {}, "Зачиняються"), h("ul", { class: "q-need" }, o.gl.close.map(glRow))] : null,
@@ -509,7 +548,7 @@
   }
 
   // ---- 3D у вікні мапи ----
-  const V3D = 5;   // версія 3d.html (кеш браузера) — піднімати при змінах
+  const V3D = 7;   // версія 3d.html (кеш браузера) — піднімати при змінах
   const is3d = () => store("xx.map3d") === "1";
   let frame3d = null;
   function show3d() {
@@ -591,10 +630,10 @@
       for (const p of bossPos(b, mid)) if (!pts.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 6)) pts.push(p);
       shown.push(b);
       pts.forEach((p, i) => add(pins, h("div", {
-        class: "pin" + (st.sel === b.key ? " sel" : "") + (still ? " still" : ""), title: b.name,
+        class: "pin" + (st.sel === b.key ? " sel" : "") + (still ? " still" : ""), title: bName(b, mid),
         style: `left:${p[0] / 10.24}%;top:${p[1] / 10.24}%;animation-delay:${shown.length * 40}ms`,
         onclick: () => { hist = []; go(mapHash(st.mg, st.mm, st.mt, b.key)); },
-      }, i === 0 ? h("span", {}, b.name) : null)));
+      }, i === 0 ? h("span", {}, bName(b, mid)) : null)));
     }
 
     // об'єкти данжу (data/hall.json): NPC, ворота (риски), телепорти; з вибраним рівнем — лише ті, що є в цьому стані
@@ -606,7 +645,7 @@
         if (!objShown(o, st.mg, st.mm, st.mt)) return;
         const pos = `left:${o.X / 10.24}%;top:${o.Y / 10.24}%`;
         if (o.k === "gate") {
-          const gt = o.gl ? o.gl.open.filter((e) => !e.ctl).map((e) => `відчиняє ${e.n} (${e.w})`).join("; ") : o.note;
+          const gt = o.gl ? o.gl.open.filter((e) => !e.ctl).map((e) => `відчиняє ${glName(e)} (${e.w})`).join("; ") : o.note;
           add(pins, h("div", { class: "gbar" + (selObj && selObj.k === "obj" && selObj.i === i ? " sel" : ""), title: "Ворота" + (gt ? ` — ${gt}` : ""), onclick: () => pickObj("obj", i),
             style: `${pos};width:${14.1 / 10.24}%;transform:translate(-50%,-50%) rotate(${o.rot || 0}deg)` }));
           return;
@@ -706,7 +745,7 @@
     if (!b) {
       put(panel, h("h3", {}, `${code(g, st.mt)} · ${mode}`), h("div", { class: "sub" }, `${g.name} «${g.title}» · ${g.tiers[st.mt]}`),
         shown.length ? h("p", { class: "muted" }, "Натисни на боса на мапі або в списку.") : h("p", { class: "muted" }, "Тут босів немає."),
-        shown.map((x) => h("div", {}, h("button", { class: "boss-name", onclick: () => navBoss(x.key) }, x.name),
+        shown.map((x) => h("div", {}, h("button", { class: "boss-name", onclick: () => navBoss(x.key) }, bName(x, mapRecs(x)[st.mt])),
           st.mm === "party" && !x.solo ? h("span", { class: "tag" }, "лише високий") : null)),
         questList(Q.tier[`${st.mg}/${st.mm}/${st.mt}`], "Квести рівня"),
         st.mm === "solo" ? h("p", { class: "muted small" }, "У соло квестових NPC немає — квести рівня є лише в паті.") : null);
@@ -715,15 +754,16 @@
     const m = D.monsters[mapRecs(b)[st.mt]];
     // основне — рідкісні матеріали боса; загальні (кістки, черепи…) — разом з іншим дропом
     const main = m.d.filter((d) => d.craft && !isCommon(d.id)), other = m.d.filter((d) => !d.craft || isCommon(d.id));
-    put(panel, back(), h("h3", {}, b.name), h("div", { class: "sub" }, `${code(g, st.mt)} · ${mode}${st.mm === "party" && !b.solo ? ", лише високий" : ""}`,
-      h("span", { class: "arch" }, ` · у грі «${m.n}»`)),
+    put(panel, back(), h("h3", {}, m.n), h("div", { class: "sub" }, `${code(g, st.mt)} · ${mode}${st.mm === "party" && !b.solo ? ", лише високий" : ""}`,
+      b.nick ? h("span", { class: "arch" }, ` · у народі «${b.nick}»`) : null),
       b.note ? h("div", { class: "note" }, b.note) : null,
       actButtons(b.key),
       mechBlock(m),
       dropInfo(m),
       h("h4", {}, "Матеріали для крафту"), main.length ? dropTable(main, false, false, pickItem) : h("p", { class: "muted" }, "Немає."),
       other.length ? [h("h4", {}, "Інший дроп"), dropTable(other, true, false, pickItem)] : null,
-      questList(questsWithMob(new Set(mapRecs(b))), "Потрібен у квестах"));
+      questList(questsWithMob(new Set(mapRecs(b))).filter((id) => !(Q.ext || []).some((x) => x[0] === id)), "Потрібен у квестах"),
+      extBlock(b));
   }
 
   /* ---------- Крафт ---------- */
@@ -943,6 +983,7 @@
     for (const b of g.bosses) add(t, h("tr", {},
       h("td", { class: "boss" }, h("button", { class: "boss-name", title: "Показати на мапі",
         onclick: () => go(`#map/${st.ig}/party/${g.tiers.findIndex((_, i) => (b.party || [])[i] != null)}/${b.key}`) }, b.name),
+        b.nick ? h("div", { class: "small muted" }, `у народі «${b.nick}»`) : null,
         b.note ? h("div", { class: "small muted" }, b.note) : null),
       h("td", { class: "mode" }, b.solo ? "Соло / Паті" : "Паті", h("div", {}, b.solo ? "Середній / Високий" : "Високий")),
       g.tiers.map((_, i) => {
@@ -1203,10 +1244,10 @@
       const seen = new Map();
       for (const o of gr.runs) for (const { b, mid } of o.bosses) {
         const d = D.monsters[mid].d.find((x) => x.id === id);
-        if (d && !seen.has(b.key)) seen.set(b.key, { b, d });
+        if (d && !seen.has(b.key)) seen.set(b.key, { b, d, mid });
       }
       return [...seen.values()].sort((a, b) => b.d.e - a.d.e).map((x, k) => [k ? ", " : "",
-        h("a", { onclick: () => go(mapHash(gr.gi, gr.solo ? "solo" : "party", gr.t, x.b.key)) }, x.b.name),
+        h("a", { onclick: () => go(mapHash(gr.gi, gr.solo ? "solo" : "party", gr.t, x.b.key)) }, bName(x.b, x.mid)),
         h("span", { class: "muted", title: "у середньому за вбивство" }, ` ≈${r1(x.d.e)}`),
         x.b.high_only ? h("span", { class: "tag" }, "високий") : null]);
     };
@@ -1289,6 +1330,7 @@
       if (st.item && SRC[st.item] && SRC[st.item].length && !SRC[st.item].some((x) => x.gi === st.ig)) st.ig = SRC[st.item][0].gi;
       renderItems();
     }
+    if (name === "start") renderStartExt();
     if (a.length === 0 || name === "start") window.scrollTo(0, 0);
   }
   window.addEventListener("hashchange", route);

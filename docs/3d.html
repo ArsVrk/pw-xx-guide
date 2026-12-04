@@ -62,7 +62,7 @@
 <div id="load">Завантаження моделі…</div>
 <div class="hint">Ліва кнопка — тягнути, права — обертати, колесо — наближати до курсора (на телефоні: один палець — тягнути, два — обертати й наближати). «Стіни до» ховає все вище підлоги на заданий метраж.</div>
 
-<script src="data.js?v=33"></script>
+<script src="data.js?v=35"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -431,7 +431,7 @@ function placeBosses() {
       const [x, y, z] = groundAt(p[0], p[1], ray);
       const info = { k: "boss", key: b.key };
       if (D.monsters[mid].mdl) addBossModel(D.monsters[mid].mdl, x, y, z, b.place3d?.yaw, placeKey, D.monsters[mid].ms, false, bossGroup, null, info);
-      const el = document.createElement("div"); el.className = "boss" + (st.sel === b.key ? " sel" : ""); el.textContent = b.name;
+      const el = document.createElement("div"); el.className = "boss" + (st.sel === b.key ? " sel" : ""); el.textContent = D.monsters[mid].n || b.name;   // назва як у грі (свого рівня й режиму)
       pickable(el, info); el.dataset.boss = b.key;
       const obj = new CSS2DObject(el); obj.position.set(x, y + 3, z); obj.userData.mid = mid;
       bossGroup.add(obj);
