@@ -480,14 +480,10 @@
   }
   // механіка — за кнопкою (за замовчуванням згорнута); точки на мапі — лише коли розгорнута
   let mechOpen = false;
-  function mechBlock(m, key, mid) {
+  function mechBlock(m) {
     if (!m.mech || !m.mech.length) return null;
-    // програвач бою — у 3D (3d.html): повзунок HP, таймери, вміння, виклики, ворота
-    const fight = is3d() && frame3d ? h("button", { class: "btn fight-btn", title: "Програти механіку в 3D: HP боса падає, спрацьовують вміння, виклики й ворота",
-      onclick: () => frame3d.contentWindow.postMessage({ xx3dFight: { key, mid } }, location.origin) }, "▶ Програвач бою")
-      : h("span", { class: "muted small" }, " · програвач бою — у режимі 3D");
-    const btn = [h("button", { class: "btn mech-btn" + (mechOpen ? " on" : ""), onclick: () => { mechOpen = !mechOpen; renderMap(); } },
-      mechOpen ? "▾ Механіка боса" : "▸ Механіка боса"), " ", fight];
+    const btn = h("button", { class: "btn mech-btn" + (mechOpen ? " on" : ""), onclick: () => { mechOpen = !mechOpen; renderMap(); } },
+      mechOpen ? "▾ Механіка боса" : "▸ Механіка боса");
     if (!mechOpen) return btn;
     return [btn, m.mech.map((e) => {
       const acts = e.a.map(mechAct).filter(Boolean);
@@ -513,7 +509,7 @@
   }
 
   // ---- 3D у вікні мапи ----
-  const V3D = 4;   // версія 3d.html (кеш браузера) — піднімати при змінах
+  const V3D = 5;   // версія 3d.html (кеш браузера) — піднімати при змінах
   const is3d = () => store("xx.map3d") === "1";
   let frame3d = null;
   function show3d() {
@@ -723,7 +719,7 @@
       h("span", { class: "arch" }, ` · у грі «${m.n}»`)),
       b.note ? h("div", { class: "note" }, b.note) : null,
       actButtons(b.key),
-      mechBlock(m, b.key, mapRecs(b)[st.mt]),
+      mechBlock(m),
       dropInfo(m),
       h("h4", {}, "Матеріали для крафту"), main.length ? dropTable(main, false, false, pickItem) : h("p", { class: "muted" }, "Немає."),
       other.length ? [h("h4", {}, "Інший дроп"), dropTable(other, true, false, pickItem)] : null,
