@@ -433,7 +433,7 @@
     const box = $("#start-ext");
     if (!box) return;
     const groups = [...new Set(EXT.map((x) => x.grp))];
-    put(box, groups.map((grp) => [h("h3", {}, grp), h("div", { class: "table-wrap" }, h("table", { class: "dtab ext-tab" },
+    put(box, groups.map((grp) => [groups.length > 1 ? h("h3", {}, grp) : null, h("div", { class: "table-wrap" }, h("table", { class: "dtab ext-tab" },
       h("tr", {}, h("th", {}, "Квест"), h("th", {}, "Кого вбити"), h("th", {}, "Де")),
       EXT.filter((x) => x.grp === grp).map((x, i, arr) => h("tr", {},
         h("td", {}, i && arr[i - 1].qid === x.qid ? "" : [h("b", {}, qName(Q.q[x.qid])), h("span", { class: "muted small" }, ` ${x.qid}`)]),
