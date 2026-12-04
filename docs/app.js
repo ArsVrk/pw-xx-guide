@@ -1124,8 +1124,6 @@
     const { runs, missing } = planRuns(rem);
     const total = runs.reduce((s, o) => s + o.n, 0);
     const poly = runs.reduce((s, o) => s + (o.mode === "ph" ? o.n * (o.gi + 1) : 0), 0);
-    const got = {};
-    for (const o of runs) for (const id in o.y) got[id] = (got[id] || 0) + o.y[id] * o.n;
 
     // речі в плані
     const itemsEl = PL.items.map((e, i) => {
@@ -1142,45 +1140,79 @@
         h("button", { class: "linkbtn", onclick: () => { PL.items.splice(i, 1); savePlan(); renderPlan(); } }, "прибрати"));
     });
 
-    // матеріали
-    const order = ids.sort((a, b) => (a === POLY) - (b === POLY) || isCommon(a) - isCommon(b) || need[b] - need[a]);
-    const matRow = (id) => {
-      const have = PL.have[id] || 0, r = Math.max(0, need[id] - have);
-      const s = (SRC[id] || []).find((x) => !x.mob);
-      // звідки — захід плану, що дає цього матеріалу найбільше (і з якого боса)
+    // одна таблиця: захід → матеріали, які з нього беремо. Середній і високий того самого рівня паті — одна група
+    // (на високому ті самі боси плюс «лише високі»); кожен матеріал — під групою, що дає його найбільше
+    const groups = [];
+    for (const o of runs) {
+      const k = `${o.gi}/${o.t}/${o.mode === "solo" ? "s" : "p"}`;
+      let gr = groups.find((x) => x.k === k);
+      if (!gr) groups.push(gr = { k, gi: o.gi, g: o.g, t: o.t, solo: o.mode === "solo", runs: [], n: 0, nh: 0, y: {} });
+      gr.runs.push(o); gr.n += o.n; if (o.mode === "ph") gr.nh += o.n;
+      for (const id in o.y) gr.y[id] = (gr.y[id] || 0) + o.y[id] * o.n;
+    }
+    const main = new Map(groups.map((gr) => [gr, []]));
+    const home = {};
+    for (const id of Object.keys(rem).map(Number)) {
       let best = null, bv = 0;
-      for (const o of runs) for (const { b, mid } of o.bosses) {
-        const d = D.monsters[mid].d.find((x) => x.id === id), v = d ? d.e * o.n : 0;
-        if (v > bv) { bv = v; best = { o, b }; }
-      }
-      const from = best ? `${best.b.name} · ${code(best.o.g, best.o.t)} ${RUN_MODES.find((x) => x[0] === best.o.mode)[1]}` : s ? srcLabel(s) : null;
+      for (const gr of groups) { const v = gr.y[id] || 0; if (v > bv) { bv = v; best = gr; } }
+      if (best) { main.get(best).push(id); home[id] = best; }
+    }
+    const byNeed = (a, b) => isCommon(a) - isCommon(b) || need[b] - need[a];
+    const setHave = (id) => numIn(PL.have[id] || 0, (v) => { if (v) PL.have[id] = v; else delete PL.have[id]; savePlan(); renderPlan(); });
+    const buyBox = (id) => h("input", { type: "checkbox", title: "Куплю, маю де взяти чи не піду туди — не рахувати в заходи",
+      checked: PL.buy[id] ? "checked" : null, onchange: (ev) => { if (ev.target.checked) PL.buy[id] = 1; else delete PL.buy[id]; savePlan(); renderPlan(); } });
+    const matRow = (id, whereEl) => {
+      const r = Math.max(0, need[id] - (PL.have[id] || 0));
       return h("tr", { class: r ? "" : "done" },
         h("td", {}, h("div", { class: "tn", onclick: () => go("#items/" + id) }, icon(id), nameEl(id))),
+        h("td", { class: "small" }, whereEl),
         h("td", { class: "num" }, need[id]),
-        h("td", { class: "num" }, numIn(have, (v) => { if (v) PL.have[id] = v; else delete PL.have[id]; savePlan(); renderPlan(); })),
-        h("td", { class: "num" + (r ? " lack" : "") }, r ? r : "✓"),
-        h("td", { class: "c" }, h("input", { type: "checkbox", title: "Куплю, маю де взяти чи не піду туди — не рахувати в заходи", checked: PL.buy[id] ? "checked" : null,
-          onchange: (ev) => { if (ev.target.checked) PL.buy[id] = 1; else delete PL.buy[id]; savePlan(); renderPlan(); } })),
-        h("td", { class: "small muted" }, id === POLY ? "плавиться з т3-ресурсів" : PL.buy[id] ? "не фармлю" :
-          from ? from + (r && got[id] ? ` · ≈${r1(got[id])} за план` : "") : isCommon(id) ? "звичайні моби" : "—"),
+        h("td", { class: "num" }, setHave(id)),
+        h("td", { class: "num" + (r ? " lack" : "") }, r || "✓"),
+        h("td", { class: "c" }, buyBox(id)),
         h("td", { class: "small for" }, forEl(forT[id] || [])));
     };
-    const commons = ids.filter((id) => isCommon(id) && !PL.buy[id]);
-
-    // заходи
-    const runEl = (o) => {
-      const useful = o.bosses.map(({ b, mid }) => ({ b, mid, d: D.monsters[mid].d.filter((d) => rem[d.id]) })).filter((x) => x.d.length);
-      return h("div", { class: "run" },
-        h("div", { class: "run-h" }, h("a", { onclick: () => go(mapHash(o.gi, o.mode === "solo" ? "solo" : "party", o.t)) },
-          h("b", {}, code(o.g, o.t)), ` ${RUN_MODES.find((x) => x[0] === o.mode)[1]}`),
-          h("span", { class: "run-n" }, `≈ ${o.n} ${o.n % 10 === 1 && o.n % 100 !== 11 ? "захід" : o.n % 10 >= 2 && o.n % 10 <= 4 && (o.n % 100 < 10 || o.n % 100 >= 20) ? "заходи" : "заходів"}`)),
-        o.mode === "ph" ? h("div", { class: "muted small" }, `Вхід: поліматеріал ×${o.gi + 1} за захід (разом ${o.n * (o.gi + 1)}).`) : null,
-        h("ul", { class: "q-need" }, useful.map((x) => h("li", {},
-          h("a", { onclick: () => go(mapHash(o.gi, o.mode === "solo" ? "solo" : "party", o.t, x.b.key)) }, x.b.name), " — ",
-          x.d.map((d, k) => [k ? ", " : "", h("span", { class: "mini", title: `${item(d.id).n}: у середньому ${r1(d.e)} за вбивство`, onclick: () => go("#items/" + d.id) }, icon(d.id), `≈${r1(d.e)}`),
-            h("span", { class: "muted small" }, " → ", forT[d.id].map((t) => item(t).n + lvTxt(t)).join(", "))])))),
-      );
+    // боси групи, з яких падає матеріал: «Цинь Тянь ≈2,1» (середня к-сть за вбивство); «лише високий» — позначка
+    const bossesEl = (gr, id) => {
+      const seen = new Map();
+      for (const o of gr.runs) for (const { b, mid } of o.bosses) {
+        const d = D.monsters[mid].d.find((x) => x.id === id);
+        if (d && !seen.has(b.key)) seen.set(b.key, { b, d });
+      }
+      return [...seen.values()].sort((a, b) => b.d.e - a.d.e).map((x, k) => [k ? ", " : "",
+        h("a", { onclick: () => go(mapHash(gr.gi, gr.solo ? "solo" : "party", gr.t, x.b.key)) }, x.b.name),
+        h("span", { class: "muted", title: "у середньому за вбивство" }, ` ≈${r1(x.d.e)}`),
+        x.b.high_only ? h("span", { class: "tag" }, "високий") : null]);
     };
+    const nWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? "захід" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "заходи" : "заходів");
+    const head = (cls, ...k) => h("tr", { class: "run-row " + cls }, h("td", { colspan: "7" }, h("div", { class: "run-h" }, ...k)));
+    const rows = [];
+    for (const gr of groups) {
+      const ids_ = main.get(gr).sort(byNeed);
+      const extra = Object.keys(rem).map(Number).filter((id) => gr.y[id] && home[id] !== gr);
+      const hi = gr.nh ? (gr.nh === gr.n ? ` · високий, вхід: поліматеріал ×${gr.gi + 1}` : ` · з них ${gr.nh} на високому (вхід: поліматеріал ×${gr.gi + 1})`) : gr.solo ? "" : " · середній";
+      rows.push(head("",
+        h("span", {}, h("a", { onclick: () => go(mapHash(gr.gi, gr.solo ? "solo" : "party", gr.t)) }, h("b", {}, code(gr.g, gr.t)), gr.solo ? " соло" : " паті"),
+          h("span", { class: "muted small" }, hi),
+          extra.length ? h("span", { class: "muted small" }, " · попутно: ", extra.map((id, k) => [k ? ", " : "", item(id).n])) : null),
+        h("span", { class: "run-n" }, `≈ ${gr.n} ${nWord(gr.n)}`)));
+      for (const id of ids_) rows.push(matRow(id, bossesEl(gr, id)));
+    }
+    if (missing.length) {
+      rows.push(head("", h("span", {}, h("b", {}, "Не падає з босів"))));
+      for (const id of missing) rows.push(matRow(id, "—"));
+    }
+    const off = [...other, ...buy].sort(byNeed);
+    if (off.length) {
+      rows.push(head("muted-row", h("span", {}, h("b", {}, "Не фармлю / не з босів")), h("span", { class: "muted small" }, "у заходи не рахуються")));
+      for (const id of off) rows.push(matRow(id, h("span", { class: "muted" }, id === POLY ? "плавиться з т3-ресурсів" : PL.buy[id] ? "не фармлю" : isCommon(id) ? "звичайні моби" : "—")));
+    }
+    const done = ids.filter((id) => need[id] - (PL.have[id] || 0) <= 0).sort(byNeed);
+    if (done.length) {
+      rows.push(head("muted-row", h("span", {}, h("b", {}, "Вже є"))));
+      for (const id of done) rows.push(matRow(id, ""));
+    }
+    const commons = ids.filter((id) => isCommon(id) && !PL.buy[id] && need[id] > (PL.have[id] || 0));
 
     put(box,
       h("div", { class: "cmp-h" }, h("h3", {}, "Речі в плані"),
@@ -1190,23 +1222,18 @@
       Object.keys(loose).length ? h("div", { class: "note" }, "Ще треба розібрати речі не з цих котлів: ",
         Object.entries(loose).map(([id, n], k) => [k ? ", " : "", nameEl(+id, ` ×${n}`)])) : null,
 
-      h("h3", {}, "Заходи"),
-      runs.length ? [
-        h("p", {}, h("b", {}, `Разом ≈ ${total}`), " заходів" + (poly ? `, поліматеріалу на вхід — ${poly}` : "") + "."),
-        runs.map(runEl),
-        h("p", { class: "muted small" }, "Це середнє за шансами дропу: на практиці може знадобитися і менше, і помітно більше заходів, " +
-          "особливо для рідкісних матеріалів. Підбір жадібний: щоразу береться захід, що закриває найбільше нестачі."),
-      ] : h("p", { class: "muted" }, Object.keys(rem).length ? "Потрібне з босів не падає." : "З босів більше нічого не треба."),
-      missing.length ? h("div", { class: "note" }, "Не падає з босів: ",
-        missing.map((id, k) => [k ? ", " : "", nameEl(id)])) : null,
-
-      h("div", { class: "cmp-h" }, h("h3", {}, "Матеріали"),
+      h("div", { class: "cmp-h" }, h("h3", {}, "Заходи й матеріали"),
         commons.length ? h("button", { class: "linkbtn", title: "Матеріали, що падають і зі звичайних мобів, зазвичай простіше купити",
           onclick: () => { commons.forEach((id) => { PL.buy[id] = 1; }); savePlan(); renderPlan(); } }, "звичайні (з мобів) — не фармлю") : null),
+      runs.length ? h("p", {}, h("b", {}, `Разом ≈ ${total}`), ` ${nWord(total)}` + (poly ? `, поліматеріалу на вхід — ${poly}` : "") + ".")
+        : h("p", { class: "muted" }, Object.keys(rem).length ? "Потрібне з босів не падає." : "З босів більше нічого не треба."),
       h("div", { class: "table-wrap" }, h("table", { class: "dtab plan-mats" },
-        h("tr", {}, h("th", {}, "Матеріал"), h("th", {}, "треба"), h("th", {}, "є"), h("th", {}, "бракує"), h("th", { title: "Куплю, маю де взяти чи не піду туди — не рахувати в заходи" }, "не фармлю"), h("th", {}, "звідки"), h("th", {}, "для")),
-        order.map(matRow))),
-      other.length || buy.length ? h("p", { class: "muted small" }, "Позначені «не фармлю» і ті, що не падають з босів, у заходи не рахуються.") : null,
+        h("tr", {}, h("th", {}, "Матеріал"), h("th", {}, "з кого"), h("th", {}, "треба"), h("th", {}, "є"), h("th", {}, "бракує"),
+          h("th", { title: "Куплю, маю де взяти чи не піду туди — не рахувати в заходи" }, "не фармлю"), h("th", {}, "для")),
+        rows)),
+      runs.length ? h("p", { class: "muted small" }, "Кількість заходів — середнє за шансами дропу: на практиці може знадобитися і менше, і помітно більше, " +
+        "особливо для рідкісних матеріалів. Біля боса — скільки в середньому падає за вбивство; «високий» — бос є лише на високому режимі. " +
+        "«Попутно» — що ще падає тут, хоча основне джерело цього матеріалу — інший рівень.") : null,
       h("p", { class: "muted small" }, "План зберігається лише в цьому браузері."));
   }
 

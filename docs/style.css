@@ -418,3 +418,9 @@ svg.patrol .pball { stroke: #ff9a2e; stroke-width: 2.5; opacity: .9; }
 .tchip.on { background: var(--gold); color: #1a140e; font-weight: 600; border-color: var(--gold); }
 .plan-mats td.for .iname { font-size: 12px; } .plan-mats td.for { line-height: 1.3; }
 #plan-main { max-width: 1100px; }
+.plan-mats tr.run-row td { background: var(--bg2); border-top: 2px solid var(--line); padding: 6px 6px; }
+.plan-mats tr.run-row:hover td { background: var(--bg2); }
+.plan-mats tr.run-row .run-h { align-items: baseline; }
+.plan-mats tr.muted-row td { color: var(--muted); }
+.plan-mats td a { cursor: pointer; color: var(--gold2); }
+.plan-mats td .tag { margin-left: 5px; }
