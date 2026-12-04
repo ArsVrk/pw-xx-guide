@@ -504,8 +504,7 @@
   const mechPts = (m) => (m && m.mech ? m.mech.flatMap((e) => e.a.filter((x) => x.k === "spawn")
     .flatMap((x) => (x.pts || []).map((p) => [...p, x.traps && !x.mobs.length ? "trap" : "mob", e.w]))) : []);
   function mechAct(x) {
-    if (x.k === "skill") return h("li", {}, "Вміння ", h("b", { title: x.d }, x.n), x.lv > 1 ? ` (рів. ${x.lv})` : "",
-      x.d ? h("div", { class: "muted small" }, x.d) : null);
+    if (x.k === "skill") return h("li", {}, "Вміння ", skillEl(x.id, x.lv, x.n, x.d));
     if (x.k === "spawn" || x.k === "despawn") {
       const what = [...x.mobs.map(([n, c]) => `${n}${c > 1 ? " ×" + c : ""}`), x.traps ? `пастки ×${x.traps}` : null].filter(Boolean).join(", ");
       return h("li", { class: x.k === "despawn" ? "muted" : "" }, x.start ? "Поруч стоїть: " : x.k === "spawn" ? "З'являються: " : "Зникають: ", h("b", {}, what),
@@ -524,10 +523,14 @@
     const btn = h("button", { class: "btn mech-btn" + (mechOpen ? " on" : ""), onclick: () => { mechOpen = !mechOpen; renderMap(); } },
       mechOpen ? "▾ Механіка боса" : "▸ Механіка боса");
     if (!mechOpen) return btn;
-    return [btn, m.mech.map((e) => {
+    badSeen = new Set();
+    const evs = m.mech.map((e) => {
       const acts = e.a.map(mechAct).filter(Boolean);
       return acts.length ? h("div", { class: "mech-ev" }, h("div", { class: "mech-w" }, e.w), h("ul", { class: "q-need" }, acts)) : null;
-    }), h("p", { class: "muted small" }, "З AI-поведінки сервера (aipolicy): умови, таймери, вміння, виклик мобів і пасток.")];
+    });
+    badSeen = null;
+    return [btn, evs, h("p", { class: "muted small" }, "З AI-поведінки сервера (aipolicy): умови, таймери, вміння, виклик мобів і пасток. " +
+      "Що робить вміння — за його китайською назвою з клієнта; точних цифр шкоди в клієнті немає, їх рахує сервер.")];
   }
 
   function objPanel(o) {
@@ -548,7 +551,7 @@
   }
 
   // ---- 3D у вікні мапи ----
-  const V3D = 7;   // версія 3d.html (кеш браузера) — піднімати при змінах
+  const V3D = 8;   // версія 3d.html (кеш браузера) — піднімати при змінах
   const is3d = () => store("xx.map3d") === "1";
   let frame3d = null;
   function show3d() {
@@ -564,16 +567,35 @@
       frame3d.contentWindow.location.hash = hash;
     }
   }
+  // вміння: назва, що робить (tools/skill_notes.py — за китайською назвою), множник за рівнем; хибний переклад клієнта — окремо
+  let badSeen = null;   // у картці «опис у грі — помилка перекладу» показуємо лише раз на вміння
+  function skillEl(id, lv, n0, d0) {
+    const s = (D.skills && D.skills[id]) || { n: n0, d: d0 };
+    const big = lv > 100;                                      // службове значення в AI, не рівень
+    const calc = !big && s.pl ? `на рівні ${lv}: ${s.pl * lv}%` : !big && s.stun ? `на рівні ${lv}: оглушення ${5 + lv} с` : "";
+    return [h("b", { title: s.cn || "" }, s.n || n0), lv > 1 && !big ? ` (рів. ${lv})` : "",
+      s.d ? h("div", { class: "muted small" }, s.d, calc ? h("b", {}, ` ${calc[0].toUpperCase() + calc.slice(1)}.`) : null) : null,
+      s.bad && !(badSeen && badSeen.has(id)) ? (badSeen && badSeen.add(id), h("div", { class: "muted small" }, `Опис у грі: «${s.bad}» — схоже на помилку перекладу.`)) : null];
+  }
+  // власне вміння боса (запис монстра): звичайне вміння, яке він кидає в бою
+  const ownSkill = (m) => m.sk ? h("div", { class: "own-skill" }, h("span", { class: "muted small" }, "Вміння в бою: "), skillEl(m.sk[0], m.sk[1])) : null;
   // дії боса в 3D: 3D повідомляє, які є (xx3dClips), картка показує кнопки, натискання — програти в 3D
   const bossClips = {};
   const ACT_UA = { "стоїть": "Стоїть", "відпочиває": "Відпочиває", "насторожі": "Насторожі", "іде": "Іде", "біжить": "Біжить",
     "отримує удар": "Отримує удар", "смерть": "Смерть" };
+  const BASIC_UA = ["стоїть", "відпочиває", "насторожі", "іде", "біжить", "отримує удар", "смерть"];
   function actButtons(key) {
     const fam = bossClips[key];
     if (!is3d() || !fam || !fam.length) return null;
+    // у грі вміння монстра грає дію з назвою вміння, а без неї — «вміння» (技能); «лють» — лише для вмінь з такою назвою,
+    // у босів ХХ таких немає (ElementClient.exe, research/findings.md)
+    const extra = fam.filter((f) => !BASIC_UA.includes(f) && !/^атака/.test(f) && f !== "вміння").map((f) => `«${f[0].toUpperCase() + f.slice(1)}»`);
+    const note = (fam.includes("вміння") ? "У грі звичайні удари — «Атака 1/2», а всі вміння боса показуються дією «Вміння»."
+      : "У грі звичайні удари — «Атака 1/2»; дії «Вміння» в моделі немає, тож вміння боса окремої анімації не мають.") +
+      (extra.length ? ` ${extra.join(", ")} у ХХ не використовуються — лишились від інших монстрів з цією моделлю.` : "");
     return h("div", { class: "acts" }, h("div", { class: "muted small" }, "Дії в 3D:"),
       fam.map((f) => h("button", { class: "btn act", onclick: () => frame3d && frame3d.contentWindow.postMessage({ xx3dAct: { key, fam: f } }, location.origin) },
-        ACT_UA[f] || f[0].toUpperCase() + f.slice(1))));
+        ACT_UA[f] || f[0].toUpperCase() + f.slice(1))), h("div", { class: "muted small" }, note));
   }
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || !e.data || !e.data.xx3dClips) return;
@@ -757,6 +779,7 @@
     put(panel, back(), h("h3", {}, m.n), h("div", { class: "sub" }, `${code(g, st.mt)} · ${mode}${st.mm === "party" && !b.solo ? ", лише високий" : ""}`,
       b.nick ? h("span", { class: "arch" }, ` · у народі «${b.nick}»`) : null),
       b.note ? h("div", { class: "note" }, b.note) : null,
+      ownSkill(m),
       actButtons(b.key),
       mechBlock(m),
       dropInfo(m),
