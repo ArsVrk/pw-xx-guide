@@ -551,7 +551,7 @@
   }
 
   // ---- 3D у вікні мапи ----
-  const V3D = 8;   // версія 3d.html (кеш браузера) — піднімати при змінах
+  const V3D = 9;   // версія 3d.html (кеш браузера) — піднімати при змінах
   const is3d = () => store("xx.map3d") === "1";
   let frame3d = null;
   function show3d() {
@@ -584,15 +584,19 @@
   const ACT_UA = { "стоїть": "Стоїть", "відпочиває": "Відпочиває", "насторожі": "Насторожі", "іде": "Іде", "біжить": "Біжить",
     "отримує удар": "Отримує удар", "смерть": "Смерть" };
   const BASIC_UA = ["стоїть", "відпочиває", "насторожі", "іде", "біжить", "отримує удар", "смерть"];
-  function actButtons(key) {
+  function actButtons(key, m) {
     const fam = bossClips[key];
     if (!is3d() || !fam || !fam.length) return null;
-    // у грі вміння монстра грає дію з назвою вміння, а без неї — «вміння» (技能); «лють» — лише для вмінь з такою назвою,
-    // у босів ХХ таких немає (ElementClient.exe, research/findings.md)
-    const extra = fam.filter((f) => !BASIC_UA.includes(f) && !/^атака/.test(f) && f !== "вміння").map((f) => `«${f[0].toUpperCase() + f.slice(1)}»`);
-    const note = (fam.includes("вміння") ? "У грі звичайні удари — «Атака 1/2», а всі вміння боса показуються дією «Вміння»."
-      : "У грі звичайні удари — «Атака 1/2»; дії «Вміння» в моделі немає, тож вміння боса окремої анімації не мають.") +
-      (extra.length ? ` ${extra.join(", ")} у ХХ не використовуються — лишились від інших монстрів з цією моделлю.` : "");
+    // у грі вміння монстра грає комбіновану дію «<рідна назва вміння>…», а без неї — «技能…» («вміння»); у .ecm вона зібрана
+    // з базової анімації — m.sa (tools/build_site.py): у Конга, Змія, Чжень Цзюня це «лють», у Цинь Тяня — «вітряна куля»
+    const cap = (f) => f[0].toUpperCase() + f.slice(1);
+    const hasSkill = !!(m && (m.sk || (m.mech || []).some((e) => e.a.some((x) => x.k === "skill"))));
+    const sa = m && m.sa && fam.includes(m.sa) ? m.sa : null;
+    const extra = fam.filter((f) => !BASIC_UA.includes(f) && !/^атака/.test(f) && (f !== sa || !hasSkill) && f !== "магічна атака").map((f) => `«${cap(f)}»`);
+    const note = (!hasSkill ? "Вмінь у цього боса немає — у грі лише звичайні удари «Атака 1/2»."
+      : sa ? `У грі звичайні удари — «Атака 1/2», а вміння боса показуються дією «${cap(sa)}».`
+      : "У грі звичайні удари — «Атака 1/2»; для вмінь у моделі окремої дії немає.") +
+      (extra.length ? ` ${extra.join(", ")} у ХХ, найімовірніше, не ${extra.length > 1 ? "використовуються — це дії" : "використовується — це дія"} інших монстрів з цією моделлю.` : "");
     return h("div", { class: "acts" }, h("div", { class: "muted small" }, "Дії в 3D:"),
       fam.map((f) => h("button", { class: "btn act", onclick: () => frame3d && frame3d.contentWindow.postMessage({ xx3dAct: { key, fam: f } }, location.origin) },
         ACT_UA[f] || f[0].toUpperCase() + f.slice(1))), h("div", { class: "muted small" }, note));
@@ -780,7 +784,7 @@
       b.nick ? h("span", { class: "arch" }, ` · у народі «${b.nick}»`) : null),
       b.note ? h("div", { class: "note" }, b.note) : null,
       ownSkill(m),
-      actButtons(b.key),
+      actButtons(b.key, m),
       mechBlock(m),
       dropInfo(m),
       h("h4", {}, "Матеріали для крафту"), main.length ? dropTable(main, false, false, pickItem) : h("p", { class: "muted" }, "Немає."),
