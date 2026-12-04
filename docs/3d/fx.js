@@ -3,7 +3,7 @@
 // (позиція, колір, масштаб). Світло, звук, моделі, шлейфи й блискавки — не відтворюємо (шлейф/блискавка — сяйвом).
 import * as THREE from "three";
 
-const V = 17;
+const V = 18;
 let FX = null, MAP = null, loading = null;
 export function fxReady() {
   if (!loading) loading = Promise.all([
